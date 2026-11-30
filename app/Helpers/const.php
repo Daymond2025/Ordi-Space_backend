@@ -73,6 +73,12 @@ defined('STATUT_COMMANDE_ANNULEE') || define('STATUT_COMMANDE_ANNULEE', 'annulee
 defined('STATUT_COMMANDE_REPORTEE') || define('STATUT_COMMANDE_REPORTEE', 'reportee');
 defined('STATUT_COMMANDE_CLIENT_INJOIGNABLE') || define('STATUT_COMMANDE_CLIENT_INJOIGNABLE', 'client_injoignable');
 defined('STATUT_COMMANDE_NUMERO_INCORRECT') || define('STATUT_COMMANDE_NUMERO_INCORRECT', 'numero_incorrect');
+// Statuts où la commande est confirmée : la commission du commercial lui est versée
+// (une seule fois), quel que soit le chemin (Valider, feuille de statut, préparation,
+// livreur, livraison) — voir CommandeObserver et Commande::crediterCommissionCommercialSiEligible().
+defined('STATUTS_COMMISSION_COMMERCIAL_ACQUISE') || define('STATUTS_COMMISSION_COMMERCIAL_ACQUISE', [
+    STATUT_COMMANDE_VALIDEE, STATUT_COMMANDE_EN_PREPARATION, STATUT_COMMANDE_EN_LIVRAISON, STATUT_COMMANDE_LIVREE,
+]);
 
 // ----- Statuts LIVRAISON (cf. migration create_livraisons_table) -----------
 defined('STATUT_LIVRAISON_EN_PREPARATION') || define('STATUT_LIVRAISON_EN_PREPARATION', 'en_preparation');

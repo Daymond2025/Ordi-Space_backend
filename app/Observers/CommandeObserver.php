@@ -38,6 +38,13 @@ class CommandeObserver
         }
 
         $statut = $commande->statut_commande;
+
+        // Commission du commercial : versée dès que la commande est confirmée,
+        // même si le coordinateur saute l'étape « Validée » (feuille de statut :
+        // directement en livraison ou terminée) — sinon « Mes paiements » restait vide.
+        if (in_array($statut, STATUTS_COMMISSION_COMMERCIAL_ACQUISE, true)) {
+            $commande->crediterCommissionCommercialSiEligible();
+        }
         DB::afterCommit(fn () => N::sansEchec(fn () => $this->notifierStatut($commande, $statut)));
     }
 
