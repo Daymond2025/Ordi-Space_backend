@@ -7,12 +7,13 @@ use App\Models\Produit;
 use App\Models\User;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Collection;
 use Tests\Feature\Concerns\InteragitAvecApi;
 use Tests\TestCase;
 
 class ConversationProduitTest extends TestCase
 {
-    use RefreshDatabase, InteragitAvecApi;
+    use InteragitAvecApi, RefreshDatabase;
 
     protected function setUp(): void
     {
@@ -34,21 +35,49 @@ class ConversationProduitTest extends TestCase
         return Commande::findOrFail($reponse->json('data.id'));
     }
 
+    /** Commandes présentes dans le fil : carte de statut seule, ou carte « Nouvelle commande » qui porte son suivi. */
+    private function commandesDuFil(array $items): Collection
+    {
+        return collect($items)->map(fn ($item) => match (true) {
+            $item['type'] === 'commande' => $item['donnee']['commande_id'],
+            $item['type'] === 'message' && $item['donnee']['type'] === TYPE_MESSAGE_COMMANDE_CREEE && $item['donnee']['suivi_commande'] => $item['donnee']['commande_id'],
+            default => null,
+        })->filter()->values();
+    }
+
+    /** Suivi en direct (statut, activités, dernier suivi) d'une commande du fil. */
+    private function suiviDans(array $items, int $commandeId): array
+    {
+        foreach ($items as $item) {
+            if ($item['type'] === 'commande' && $item['donnee']['commande_id'] === $commandeId) {
+                return $item['donnee'];
+            }
+            if ($item['type'] === 'message' && ($item['donnee']['commande_id'] ?? null) === $commandeId && ($item['donnee']['suivi_commande'] ?? null)) {
+                return $item['donnee']['suivi_commande'];
+            }
+        }
+        $this->fail("Commande {$commandeId} absente du fil.");
+    }
+
     public function test_le_flux_fusionne_contient_messages_et_cartes_commande(): void
     {
         $coordinateur = $this->creerCoordinateur();
         $commercial = $this->creerCommercial();
         $produit = $this->creerProduitPhysique();
 
-        $this->creerCommandePour($commercial, $produit);
+        $commande = $this->creerCommandePour($commercial, $produit);
         $this->actingAs($coordinateur)->postJson("/api/v1/produits/{$produit->id}/messages", ['contenu' => 'Bonjour']);
 
         $reponse = $this->actingAs($coordinateur)->getJson("/api/v1/produits/{$produit->id}/conversation");
 
         $reponse->assertOk();
-        $types = collect($reponse->json('data.items'))->pluck('type');
-        $this->assertTrue($types->contains('message'));
-        $this->assertTrue($types->contains('commande'));
+        $items = $reponse->json('data.items');
+        $this->assertTrue(collect($items)->contains(fn ($i) => $i['type'] === 'message' && $i['donnee']['contenu'] === 'Bonjour'));
+
+        // Une seule carte pour la commande : la « Nouvelle commande », qui porte son statut en direct.
+        $this->assertSame([$commande->id], $this->commandesDuFil($items)->all());
+        $this->assertFalse(collect($items)->contains(fn ($i) => $i['type'] === 'commande'));
+        $this->assertSame($commande->statut_commande, $this->suiviDans($items, $commande->id)['statut']);
     }
 
     public function test_le_filtre_statut_ne_touche_que_les_cartes_commande(): void
@@ -66,7 +95,7 @@ class ConversationProduitTest extends TestCase
 
         $reponse->assertOk();
         $items = collect($reponse->json('data.items'));
-        $cartes = $items->where('type', 'commande')->pluck('donnee.commande_id');
+        $cartes = $this->commandesDuFil($items->all());
 
         $this->assertTrue($cartes->contains($commandeLivree->id));
         $this->assertFalse($cartes->contains($commandeEnAttente->id));
@@ -87,7 +116,7 @@ class ConversationProduitTest extends TestCase
 
         $reponse->assertOk();
         $items = collect($reponse->json('data.items'));
-        $cartes = $items->where('type', 'commande')->pluck('donnee.commande_id');
+        $cartes = $this->commandesDuFil($items->all());
 
         $this->assertTrue($cartes->contains($commandeCommercial->id));
         $this->assertFalse($cartes->contains($commandeTiers->id));
@@ -134,10 +163,10 @@ class ConversationProduitTest extends TestCase
         $reponse = $this->actingAs($coordinateur)->getJson("/api/v1/produits/{$produit->id}/conversation");
 
         $reponse->assertOk();
-        $carte = collect($reponse->json('data.items'))->first(fn ($item) => $item['type'] === 'commande' && $item['donnee']['commande_id'] === $commande->id)['donnee'];
+        $carte = $this->suiviDans($reponse->json('data.items'), $commande->id);
 
         $this->assertSame('Ordinateur portable gaming', $carte['description']);
-        $this->assertSame("Abidjan, Cocody", $carte['zone_localite']);
+        $this->assertSame('Abidjan, Cocody', $carte['zone_localite']);
         $this->assertNotNull($carte['dernier_suivi']);
         $this->assertStringContainsString('passé une commande', $carte['dernier_suivi']['texte']);
     }
@@ -157,7 +186,7 @@ class ConversationProduitTest extends TestCase
 
         $avant = $this->actingAs($coordinateur)->getJson("/api/v1/produits/{$produit->id}/conversation");
         $avant->assertOk();
-        $carteAvant = collect($avant->json('data.items'))->first(fn ($item) => $item['type'] === 'commande' && $item['donnee']['commande_id'] === $commande->id)['donnee'];
+        $carteAvant = $this->suiviDans($avant->json('data.items'), $commande->id);
         // 2 : le message système "commande_creee" (auteur = le commercial qui a
         // passé la commande) + le message du fournisseur — aucun des deux n'est
         // du coordinateur qui consulte ici.
@@ -166,7 +195,7 @@ class ConversationProduitTest extends TestCase
         $this->actingAs($coordinateur)->getJson("/api/v1/commandes/{$commande->id}/messages")->assertOk();
 
         $apres = $this->actingAs($coordinateur)->getJson("/api/v1/produits/{$produit->id}/conversation");
-        $carteApres = collect($apres->json('data.items'))->first(fn ($item) => $item['type'] === 'commande' && $item['donnee']['commande_id'] === $commande->id)['donnee'];
+        $carteApres = $this->suiviDans($apres->json('data.items'), $commande->id);
         $this->assertSame(0, $carteApres['nouvelles_activites']);
     }
 }

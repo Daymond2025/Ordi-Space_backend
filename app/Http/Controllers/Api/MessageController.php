@@ -14,8 +14,8 @@ use App\Models\LigneCommande;
 use App\Models\Message;
 use App\Models\PreferenceAccueilProduit;
 use App\Models\Produit;
-use App\Models\User;
 use App\Models\Scopes\CommandeTransmiseScope;
+use App\Models\User;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -143,7 +143,19 @@ class MessageController extends Controller
         }
 
         $commandesCollection = $commandesQuery->latest('updated_at')->limit(50)->get();
-        $commandeIds = $commandesCollection->pluck('id');
+
+        // Une seule carte par commande : quand la carte « Nouvelle commande »
+        // est dans le fil, c'est elle qui porte le suivi en direct (statut,
+        // activités, dernière action) — plus de carte de statut en double.
+        $idsCartesNouvelleCommande = $messages->getCollection()
+            ->where('type', TYPE_MESSAGE_COMMANDE_CREEE)
+            ->pluck('commande_id')->filter()->unique()->values();
+        $commandesSuivies = $idsCartesNouvelleCommande->isEmpty() ? collect() : Commande::whereIn('id', $idsCartesNouvelleCommande)
+            ->when($estCommercial, fn ($q) => $q->where('commercial_id', $request->user()->id))
+            ->with(['client.user', 'livraison.adresse.localite'])
+            ->get();
+
+        $commandeIds = $commandesCollection->pluck('id')->merge($commandesSuivies->pluck('id'))->unique()->values();
 
         // Badge non-lu et dernier événement du suivi — batchés (pas de N+1
         // sur les jusqu'à 50 cartes affichées).
@@ -163,19 +175,39 @@ class MessageController extends Controller
             ->groupBy('commande_id')
             ->map(fn ($groupe) => $groupe->first());
 
-        $commandes = $commandesCollection->map(function ($commande) use (
-            $produit, $consultationsCommande, $messagesNonLusParCommande, $dernierSuiviParCommande
-        ) {
+        $carte = function ($commande) use ($produit, $consultationsCommande, $messagesNonLusParCommande, $dernierSuiviParCommande) {
             $consulteLe = $consultationsCommande->get($commande->id);
             $nouvellesActivites = ($messagesNonLusParCommande->get($commande->id) ?? collect())
                 ->filter(fn ($m) => ! $consulteLe || $m->date_envoi > $consulteLe)
                 ->count();
 
             return $this->formaterCommandeCarte($commande, $produit, $nouvellesActivites, $dernierSuiviParCommande->get($commande->id));
-        });
+        };
+
+        $suivis = $commandesSuivies->mapWithKeys(fn ($commande) => [$commande->id => $carte($commande)]);
+        $commandes = $commandesCollection
+            ->reject(fn ($commande) => $suivis->has($commande->id))
+            ->map($carte);
+
+        // Filtre de statut actif : la carte « Nouvelle commande » porte désormais
+        // le statut — elle suit le filtre comme le faisait la carte de statut.
+        $statutsFiltres = $request->filled('statut') && $request->string('statut')->toString() !== 'tous'
+            ? explode(',', $request->string('statut'))
+            : null;
 
         $items = $messages->getCollection()
-            ->map(fn ($m) => ['type' => 'message', 'date' => $m->date_envoi, 'donnee' => $m])
+            ->reject(fn ($m) => $statutsFiltres && $m->type === TYPE_MESSAGE_COMMANDE_CREEE
+                && ! in_array($suivis->get($m->commande_id)['statut'] ?? null, $statutsFiltres, true))
+            ->map(function ($m) use ($suivis) {
+                $suivi = $m->type === TYPE_MESSAGE_COMMANDE_CREEE ? $suivis->get($m->commande_id) : null;
+                $m->setAttribute('suivi_commande', $suivi);
+
+                // La carte remonte dans le fil à chaque action sur la commande
+                // (comme le faisait la carte de statut).
+                $date = $suivi && $suivi['derniere_action'] > $m->date_envoi ? $suivi['derniere_action'] : $m->date_envoi;
+
+                return ['type' => 'message', 'date' => $date, 'donnee' => $m];
+            })
             ->concat($commandes->map(fn ($c) => ['type' => 'commande', 'date' => $c['derniere_action'], 'donnee' => $c]))
             ->sortByDesc('date')
             ->values();
@@ -510,16 +542,11 @@ class MessageController extends Controller
             // le contiennent tous les deux — c'est le conteneur par défaut de
             // MediaRecorder côté navigateur pour l'audio) : un type souhaité
             // explicite tranche avant toute déduction par extension.
-            $typeSouhaite === TYPE_MESSAGE_NOTE_VOCALE && in_array($extension, explode(',', AUDIO_MIMES_AUTORISES), true) =>
-                [TYPE_MESSAGE_NOTE_VOCALE, AUDIO_MAX_POIDS_KO, MESSAGE_AUDIO_DOSSIER],
-            in_array($extension, explode(',', IMAGE_MIMES_AUTORISES), true) =>
-                [TYPE_MESSAGE_IMAGE, IMAGE_MAX_POIDS_KO, MESSAGE_IMAGE_DOSSIER],
-            in_array($extension, explode(',', VIDEO_MIMES_AUTORISES), true) =>
-                [TYPE_MESSAGE_VIDEO, VIDEO_MAX_POIDS_KO, MESSAGE_VIDEO_DOSSIER],
-            in_array($extension, explode(',', AUDIO_MIMES_AUTORISES), true) =>
-                [$typeSouhaite === TYPE_MESSAGE_NOTE_VOCALE ? TYPE_MESSAGE_NOTE_VOCALE : TYPE_MESSAGE_AUDIO, AUDIO_MAX_POIDS_KO, MESSAGE_AUDIO_DOSSIER],
-            in_array($extension, explode(',', DOCUMENT_MIMES_AUTORISES), true) =>
-                [TYPE_MESSAGE_DOCUMENT, DOCUMENT_MAX_POIDS_KO, MESSAGE_DOCUMENT_DOSSIER],
+            $typeSouhaite === TYPE_MESSAGE_NOTE_VOCALE && in_array($extension, explode(',', AUDIO_MIMES_AUTORISES), true) => [TYPE_MESSAGE_NOTE_VOCALE, AUDIO_MAX_POIDS_KO, MESSAGE_AUDIO_DOSSIER],
+            in_array($extension, explode(',', IMAGE_MIMES_AUTORISES), true) => [TYPE_MESSAGE_IMAGE, IMAGE_MAX_POIDS_KO, MESSAGE_IMAGE_DOSSIER],
+            in_array($extension, explode(',', VIDEO_MIMES_AUTORISES), true) => [TYPE_MESSAGE_VIDEO, VIDEO_MAX_POIDS_KO, MESSAGE_VIDEO_DOSSIER],
+            in_array($extension, explode(',', AUDIO_MIMES_AUTORISES), true) => [$typeSouhaite === TYPE_MESSAGE_NOTE_VOCALE ? TYPE_MESSAGE_NOTE_VOCALE : TYPE_MESSAGE_AUDIO, AUDIO_MAX_POIDS_KO, MESSAGE_AUDIO_DOSSIER],
+            in_array($extension, explode(',', DOCUMENT_MIMES_AUTORISES), true) => [TYPE_MESSAGE_DOCUMENT, DOCUMENT_MAX_POIDS_KO, MESSAGE_DOCUMENT_DOSSIER],
             default => throw ValidationException::withMessages(['fichier' => ['Type de fichier non pris en charge.']]),
         };
 

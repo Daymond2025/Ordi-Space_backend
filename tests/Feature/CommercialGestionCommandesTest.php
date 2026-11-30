@@ -4,7 +4,6 @@ namespace Tests\Feature;
 
 use App\Models\Commande;
 use App\Models\Localite;
-use App\Models\Message;
 use App\Models\Produit;
 use App\Models\Tutoriel;
 use App\Models\User;
@@ -20,7 +19,7 @@ use Tests\TestCase;
  */
 class CommercialGestionCommandesTest extends TestCase
 {
-    use RefreshDatabase, InteragitAvecApi;
+    use InteragitAvecApi, RefreshDatabase;
 
     protected function setUp(): void
     {
@@ -55,7 +54,10 @@ class CommercialGestionCommandesTest extends TestCase
         $fil = $this->actingAs($moi)->getJson("/api/v1/produits/{$produit->id}/conversation")->assertOk();
 
         $items = collect($fil->json('data.items'));
-        $commandes = $items->where('type', 'commande')->pluck('donnee.commande_id');
+        // Commandes du fil : carte de statut seule, ou carte « Nouvelle commande » qui porte son suivi.
+        $commandes = $items->map(fn ($i) => $i['type'] === 'commande'
+            ? $i['donnee']['commande_id']
+            : (($i['donnee']['suivi_commande'] ?? null) ? $i['donnee']['commande_id'] : null))->filter();
         $messages = $items->where('type', 'message')->pluck('donnee');
 
         $this->assertEquals([$maCommande->id], $commandes->values()->all());
