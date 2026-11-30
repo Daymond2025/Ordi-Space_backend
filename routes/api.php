@@ -2,6 +2,7 @@
 use App\Http\Controllers\Api\Admin\AdministrateurController;
 use App\Http\Controllers\Api\Admin\AssistantIaController as AdminAssistantIaController;
 use App\Http\Controllers\Api\Admin\ClientController;
+use App\Http\Controllers\Api\Admin\ImportClientController;
 use App\Http\Controllers\Api\Admin\CommandeController as AdminCommandeController;
 use App\Http\Controllers\Api\Admin\CoordinateurController as AdminCoordinateurController;
 use App\Http\Controllers\Api\Admin\FideliteController;
@@ -641,6 +642,8 @@ Route::prefix('v1')->group(function () {
                 Route::get('clients', [ClientController::class, 'index']);
                 // Client + adresse + commande + livreur en une seule transaction (écran "Nouveau client").
                 Route::post('clients/nouvelle-commande', [AdminNouvelleCommandeClientController::class, 'store']);
+                // Import d'une liste de clients (CSV lu et mis au format côté Admin), par lots.
+                Route::post('clients/import', [ImportClientController::class, 'store']);
                 Route::get('clients/tableau-de-bord', [ClientController::class, 'tableauDeBord']);
                 Route::get('clients/{utilisateur}', [ClientController::class, 'show']);
                 Route::delete('clients/{utilisateur}', [ClientController::class, 'supprimer']);

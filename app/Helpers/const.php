@@ -208,6 +208,8 @@ defined('ACTION_ACOMPTE_CONFIRMATION_PAYE') || define('ACTION_ACOMPTE_CONFIRMATI
 defined('ACTION_COMMANDE_STATUT_MODIFIE') || define('ACTION_COMMANDE_STATUT_MODIFIE', 'commande_statut_modifie');
 // Gestion de l'équipe commerciale par le coordinateur (écran Agent).
 defined('ACTION_COMMERCIAL_CREE') || define('ACTION_COMMERCIAL_CREE', 'commercial_cree');
+// Import d'une liste de clients (fichier CSV) par l'Admin de l'espace Clients.
+defined('ACTION_CLIENTS_IMPORTES') || define('ACTION_CLIENTS_IMPORTES', 'clients_importes');
 defined('ACTION_COMMERCIAL_MODIFIE') || define('ACTION_COMMERCIAL_MODIFIE', 'commercial_modifie');
 defined('ACTION_COMMERCIAL_STATUT') || define('ACTION_COMMERCIAL_STATUT', 'commercial_statut');
 defined('ACTION_COMMERCIAL_SUPPRIME') || define('ACTION_COMMERCIAL_SUPPRIME', 'commercial_supprime');
