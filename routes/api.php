@@ -1,4 +1,5 @@
 <?php
+use App\Http\Controllers\Api\AppelController;
 use App\Http\Controllers\Api\Admin\AdministrateurController;
 use App\Http\Controllers\Api\Admin\AssistantIaController as AdminAssistantIaController;
 use App\Http\Controllers\Api\Admin\ClientController;
@@ -59,6 +60,7 @@ use App\Http\Controllers\Api\Sav\InterventionController;
 use App\Http\Controllers\Api\Sav\RendezVousController;
 use App\Http\Controllers\Api\TutorielController;
 use App\Http\Controllers\Api\WaveWebhookController;
+use Illuminate\Routing\Middleware\ThrottleRequests;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -142,6 +144,19 @@ Route::prefix('v1')->group(function () {
     });
 
     Route::middleware('auth:sanctum')->group(function () {
+
+        // Appels depuis une discussion produit (appel interne WebRTC, opérateur,
+        // WhatsApp) — voir AppelController. Limite propre (interrogation rapide).
+        Route::middleware('throttle:appels')->withoutMiddleware(ThrottleRequests::class.':api')->group(function () {
+            Route::get('produits/{produit}/contacts-appel', [AppelController::class, 'contacts']);
+            Route::post('appels', [AppelController::class, 'lancer']);
+            Route::get('appels/entrant', [AppelController::class, 'entrant']);
+            Route::post('appels/{appel}/accepter', [AppelController::class, 'accepter']);
+            Route::post('appels/{appel}/refuser', [AppelController::class, 'refuser']);
+            Route::post('appels/{appel}/raccrocher', [AppelController::class, 'raccrocher']);
+            Route::get('appels/{appel}/signaux', [AppelController::class, 'signaux']);
+            Route::post('appels/{appel}/signaux', [AppelController::class, 'envoyerSignal']);
+        });
 
         // Clé publique VAPID (Web Push) — n'importe quel compte connecté peut
         // la lire, elle n'a rien de secret (c'est la clé PRIVÉE qui l'est).

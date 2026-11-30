@@ -378,3 +378,16 @@ defined('MOUVEMENT_STOCK_AJUSTEMENT') || define('MOUVEMENT_STOCK_AJUSTEMENT', 'a
 defined('PARTENAIRE_PREUVE_DOSSIER') || define('PARTENAIRE_PREUVE_DOSSIER', 'partenaires/preuves');
 // Disque privé (storage/app/private) : preuves de paiement jamais publiques.
 defined('PARTENAIRE_PREUVE_DISQUE') || define('PARTENAIRE_PREUVE_DISQUE', 'local');
+
+// Appels internes (audio dans l'app, WebRTC) depuis les discussions produit — voir AppelController.
+defined('STATUT_APPEL_SONNE') || define('STATUT_APPEL_SONNE', 'sonne');
+defined('STATUT_APPEL_EN_COURS') || define('STATUT_APPEL_EN_COURS', 'en_cours');
+defined('STATUT_APPEL_TERMINE') || define('STATUT_APPEL_TERMINE', 'termine');
+defined('STATUT_APPEL_REFUSE') || define('STATUT_APPEL_REFUSE', 'refuse');
+defined('STATUT_APPEL_MANQUE') || define('STATUT_APPEL_MANQUE', 'manque');
+defined('STATUT_APPEL_ANNULE') || define('STATUT_APPEL_ANNULE', 'annule');
+// Au-delà, un appel qui sonne sans réponse devient « manqué ».
+defined('APPEL_SONNERIE_SECONDES') || define('APPEL_SONNERIE_SECONDES', 45);
+// Sans signe de vie (interrogation) d'un participant pendant ce délai, l'appel en cours est clos.
+defined('APPEL_INACTIVITE_SECONDES') || define('APPEL_INACTIVITE_SECONDES', 30);
+defined('TYPES_SIGNAL_APPEL') || define('TYPES_SIGNAL_APPEL', ['offre', 'reponse', 'ice']);
