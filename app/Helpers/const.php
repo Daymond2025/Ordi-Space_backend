@@ -389,5 +389,7 @@ defined('STATUT_APPEL_ANNULE') || define('STATUT_APPEL_ANNULE', 'annule');
 // Au-delà, un appel qui sonne sans réponse devient « manqué ».
 defined('APPEL_SONNERIE_SECONDES') || define('APPEL_SONNERIE_SECONDES', 45);
 // Sans signe de vie (interrogation) d'un participant pendant ce délai, l'appel en cours est clos.
+// Pendant la sonnerie, la notification push est renvoyée à cet intervalle (téléphone fermé : nouvelle vibration).
+defined('APPEL_RAPPEL_PUSH_SECONDES') || define('APPEL_RAPPEL_PUSH_SECONDES', 8);
 defined('APPEL_INACTIVITE_SECONDES') || define('APPEL_INACTIVITE_SECONDES', 30);
 defined('TYPES_SIGNAL_APPEL') || define('TYPES_SIGNAL_APPEL', ['offre', 'reponse', 'ice']);

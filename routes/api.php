@@ -187,6 +187,7 @@ Route::prefix('v1')->group(function () {
             // Abonnements Web Push — voir App\Services\PushNotificationService.
             Route::post('push-subscriptions', [PushSubscriptionController::class, 'store']);
             Route::delete('push-subscriptions', [PushSubscriptionController::class, 'destroy']);
+            Route::post('push/test', [PushSubscriptionController::class, 'tester']);
 
             Route::get('panier', [PanierController::class, 'index']);
             Route::post('panier/lignes', [PanierController::class, 'ajouter']);

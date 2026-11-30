@@ -14,8 +14,10 @@ use App\Models\Produit;
 use App\Models\SignalAppel;
 use App\Models\User;
 use App\Services\NotificationService as N;
+use App\Services\PushNotificationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
@@ -79,7 +81,7 @@ class AppelController extends Controller
                 'appel_entrant',
                 '📞 Appel entrant',
                 "{$nom} vous appelle — {$produit->nom_produit}",
-                $this->lienDiscussion($destinataire, $produit->id),
+                $this->lienDiscussion($destinataire, $produit->id)."?appel={$appel->id}",
             ));
         }
 
@@ -206,6 +208,7 @@ class AppelController extends Controller
             $appel->update([$appel->appelant_id === $moi->id ? 'vu_appelant_at' : 'vu_appele_at' => now()]);
         }
         $this->rafraichir($appel);
+        $this->relancerSonnerie($appel, $moi);
 
         $signaux = SignalAppel::where('appel_id', $appel->id)
             ->where('emetteur_id', '!=', $moi->id)
@@ -301,6 +304,45 @@ class AppelController extends Controller
         }
     }
 
+    /**
+     * Téléphone de l'appelé fermé ou en veille : une notification push ne
+     * vibre qu'une fois. Tant que ça sonne, on la renvoie (même étiquette,
+     * priorité haute) toutes les APPEL_RAPPEL_PUSH_SECONDES, en profitant de
+     * l'interrogation de l'appelant — comme une vraie sonnerie.
+     */
+    private function relancerSonnerie(Appel $appel, User $moi): void
+    {
+        if ($appel->statut !== STATUT_APPEL_SONNE || $appel->appelant_id !== $moi->id) {
+            return;
+        }
+        // Le premier envoi part avec la notification « Appel entrant » ; ensuite une relance par intervalle.
+        if ($appel->created_at->gt(now()->subSeconds(APPEL_RAPPEL_PUSH_SECONDES))
+            || ! Cache::add("appel-rappel-push-{$appel->id}", true, APPEL_RAPPEL_PUSH_SECONDES)) {
+            return;
+        }
+
+        $produit = $appel->produit;
+        $nom = $this->nomAffiche($moi);
+        $destinataires = collect($this->destinatairesSonnerie($appel));
+        defer(function () use ($destinataires, $appel, $produit, $nom) {
+            $push = app(PushNotificationService::class);
+            foreach ($destinataires as $destinataire) {
+                N::sansEchec(fn () => $push->envoyer(
+                    $destinataire,
+                    '📞 Appel entrant',
+                    "{$nom} vous appelle".($produit ? " — {$produit->nom_produit}" : ''),
+                    [
+                        'type' => 'appel_entrant',
+                        'tag' => "appel-{$appel->id}",
+                        'appel_id' => $appel->id,
+                        'lien' => $produit ? $this->lienDiscussion($destinataire, $produit->id)."?appel={$appel->id}" : '/',
+                    ],
+                    PushNotificationService::optionsPour('appel', "appel-{$appel->id}"),
+                ));
+            }
+        });
+    }
+
     private function notifierManque(Appel $appel): void
     {
         $appelant = $appel->appelant;
@@ -317,7 +359,7 @@ class AppelController extends Controller
                 'type_notification' => 'appel_manque',
                 'titre' => 'Appel manqué',
                 'contenu' => "{$nom} a essayé de vous joindre".($produit ? " — {$produit->nom_produit}" : '').'.',
-                'lien' => $produit ? $this->lienDiscussion($destinataire, $produit->id) : null,
+                'lien' => $produit ? $this->lienDiscussion($destinataire, $produit->id)."?appel={$appel->id}" : null,
                 'urgente' => false,
                 'lu' => false,
                 'date_envoi' => now(),

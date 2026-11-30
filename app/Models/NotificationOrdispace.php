@@ -35,11 +35,28 @@ class NotificationOrdispace extends Model
                 try {
                     $user = User::find($notification->user_id);
                     if ($user) {
+                        // Appel entrant / manqué : même étiquette par appel, l'appel
+                        // manqué remplace la notification qui sonnait.
+                        $appelId = preg_match('/[?&]appel=(\d+)/', (string) $notification->lien, $m) ? (int) $m[1] : null;
+                        $estAppel = $notification->type_notification === 'appel_entrant';
+                        $tag = $appelId ? "appel-{$appelId}" : "ordispace-{$notification->id}";
+
                         app(PushNotificationService::class)->envoyer(
                             $user,
                             $notification->titre ?? "Ordi'Space",
                             $notification->contenu,
-                            ['id' => $notification->id, 'lien' => $notification->lien, 'urgente' => $notification->urgente],
+                            [
+                                'id' => $notification->id,
+                                'lien' => $notification->lien,
+                                'urgente' => $notification->urgente,
+                                'type' => $notification->type_notification,
+                                'tag' => $tag,
+                                'appel_id' => $appelId,
+                            ],
+                            PushNotificationService::optionsPour(
+                                $estAppel ? 'appel' : ($notification->urgente ? 'urgente' : 'normale'),
+                                $appelId ? $tag : null,
+                            ),
                         );
                     }
                 } catch (\Throwable $e) {

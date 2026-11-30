@@ -19,7 +19,7 @@ use Tests\TestCase;
  */
 class AssignerLivreurParFournisseurTest extends TestCase
 {
-    use RefreshDatabase, InteragitAvecApi;
+    use InteragitAvecApi, RefreshDatabase;
 
     protected function setUp(): void
     {
@@ -79,7 +79,8 @@ class AssignerLivreurParFournisseurTest extends TestCase
 
         $this->mock(PushNotificationService::class, function ($mock) {
             $mock->shouldReceive('envoyer')->once()
-                ->with(\Mockery::type(User::class), 'Nouvelle mission assignée', \Mockery::type('string'), \Mockery::type('array'));
+                ->with(\Mockery::type(User::class), 'Nouvelle mission assignée', \Mockery::type('string'), \Mockery::type('array'), \Mockery::type('array'))
+                ->andReturn(['abonnements' => 1, 'envoyes' => 1]);
         });
 
         $reponse = $this->actingAs($fournisseur)->postJson(

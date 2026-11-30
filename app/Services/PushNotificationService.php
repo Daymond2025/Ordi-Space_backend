@@ -30,20 +30,53 @@ class PushNotificationService
         ]);
     }
 
+    /** Les clés VAPID sont-elles configurées ? Sans elles, aucun téléphone ne peut s'abonner ni recevoir. */
+    public function estConfigure(): bool
+    {
+        return filled(config('services.vapid.public_key')) && filled(config('services.vapid.private_key'));
+    }
+
+    /**
+     * Options d'envoi (en-têtes Web Push) selon l'importance : la priorité
+     * « high » réveille un Android en veille (sinon le message peut attendre
+     * le réveil du téléphone), le TTL borne la durée de vie d'un message pas
+     * encore remis (un appel n'a plus de sens après la sonnerie), le topic
+     * remplace un message du même sujet pas encore remis.
+     *
+     * @return array{TTL: int, urgency: string, topic?: string}
+     */
+    public static function optionsPour(string $importance, ?string $sujet = null): array
+    {
+        $options = match ($importance) {
+            'appel' => ['TTL' => APPEL_SONNERIE_SECONDES, 'urgency' => 'high'],
+            'urgente' => ['TTL' => 86400, 'urgency' => 'high'],
+            default => ['TTL' => 3 * 86400, 'urgency' => 'normal'],
+        };
+        if ($sujet) {
+            // Topic Web Push : 32 caractères max, alphabet base64 URL.
+            $options['topic'] = substr(preg_replace('/[^A-Za-z0-9_-]/', '', $sujet), 0, 32);
+        }
+
+        return $options;
+    }
+
     /**
      * Envoie à tous les abonnements de cet utilisateur (plusieurs appareils
      * possibles). Les abonnements expirés/révoqués (410/404) sont supprimés
      * au passage — un navigateur ne les renouvelle jamais de lui-même.
+     *
+     * @return array{abonnements: int, envoyes: int}
      */
-    public function envoyer(User $user, string $titre, string $corps, array $donnees = []): void
+    public function envoyer(User $user, string $titre, string $corps, array $donnees = [], array $options = []): array
     {
         $abonnements = PushSubscription::where('user_id', $user->id)->get();
-        if ($abonnements->isEmpty()) {
-            return;
+        if ($abonnements->isEmpty() || ! $this->estConfigure()) {
+            return ['abonnements' => $abonnements->count(), 'envoyes' => 0];
         }
 
         $webPush = $this->client();
         $payload = json_encode(['titre' => $titre, 'corps' => $corps, 'donnees' => $donnees]);
+        $options = $options ?: self::optionsPour('normale');
 
         foreach ($abonnements as $abonnement) {
             $webPush->queueNotification(
@@ -52,12 +85,16 @@ class PushNotificationService
                     'publicKey' => $abonnement->p256dh,
                     'authToken' => $abonnement->auth,
                 ]),
-                $payload
+                $payload,
+                $options
             );
         }
 
+        $envoyes = 0;
         foreach ($webPush->flush() as $rapport) {
             if ($rapport->isSuccess()) {
+                $envoyes++;
+
                 continue;
             }
 
@@ -65,18 +102,20 @@ class PushNotificationService
             // — on le supprime pour ne plus jamais réessayer dessus.
             if ($rapport->isSubscriptionExpired()) {
                 PushSubscription::where('endpoint', $rapport->getEndpoint())->delete();
+
                 continue;
             }
 
             // Toute autre erreur (clé VAPID mal configurée, service push
             // temporairement indisponible...) : on log sans faire échouer
-            // l'action métier qui a déclenché l'envoi (marquerPreparee() ne
-            // doit jamais échouer à cause d'une notification).
+            // l'action métier qui a déclenché l'envoi.
             Log::warning('Échec envoi notification push', [
                 'endpoint' => $rapport->getEndpoint(),
                 'raison' => $rapport->getReason(),
             ]);
         }
+
+        return ['abonnements' => $abonnements->count(), 'envoyes' => $envoyes];
     }
 
     /**

@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\PushSubscription;
+use App\Services\PushNotificationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -51,5 +52,29 @@ class PushSubscriptionController extends Controller
             ->delete();
 
         return $this->success(['message' => 'Abonnement supprimé.']);
+    }
+
+    /**
+     * Vérification depuis le téléphone (écran Notifications) : le serveur
+     * a-t-il ses clés VAPID, combien d'appareils sont abonnés pour ce compte,
+     * et envoi immédiat d'une notification de test (priorité haute) — à
+     * recevoir app fermée pour confirmer que tout est branché.
+     */
+    public function tester(Request $request, PushNotificationService $push): JsonResponse
+    {
+        $user = $request->user();
+        if (! $push->estConfigure()) {
+            return $this->success(['serveur_configure' => false, 'abonnements' => PushSubscription::where('user_id', $user->id)->count(), 'envoyes' => 0]);
+        }
+
+        $resultat = $push->envoyer(
+            $user,
+            "🔔 Test Ordi'Space",
+            'Les notifications et les appels arrivent bien sur ce téléphone.',
+            ['type' => 'test', 'tag' => 'ordispace-test', 'lien' => '/notifications'],
+            PushNotificationService::optionsPour('urgente'),
+        );
+
+        return $this->success(['serveur_configure' => true] + $resultat);
     }
 }
