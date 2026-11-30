@@ -128,4 +128,41 @@ class AccesDirectionTest extends TestCase
         $this->assertTrue(Administrateur::where('user_id', $admin->id)->value('est_super_admin'));
         $this->assertSame(2, User::where('email', self::EMAIL_DIRECTION)->count());
     }
+
+    /**
+     * Même e-mail, deux comptes (Coordinateur créé en premier, puis
+     * Administrateur) : l'Admin Web (sans rôle envoyé) ouvre le compte
+     * Administrateur, l'app Coordinateur (rôle envoyé) le compte Coordinateur.
+     */
+    public function test_la_direction_se_connecte_en_administrateur_sur_l_admin_web(): void
+    {
+        $coordinateur = $this->compte(self::EMAIL_DIRECTION, ROLE_COORDINATEUR, STATUT_COMPTE_ACTIF);
+        $admin = $this->compte(self::EMAIL_DIRECTION, ROLE_ADMINISTRATEUR, STATUT_COMPTE_ACTIF);
+        Administrateur::create(['user_id' => $admin->id, 'est_super_admin' => true]);
+
+        // Admin Web : pas de rôle envoyé → compte Administrateur (code OTP pour ce compte).
+        $this->postJson('/api/v1/auth/login', ['email' => 'Direction@Test.local', 'password' => 'password', 'device_name' => 'admin-web'])
+            ->assertOk()
+            ->assertJsonPath('data.requires_2fa', true)
+            ->assertJsonPath('data.user_id', $admin->id);
+
+        // App Coordinateur : rôle envoyé → compte Coordinateur.
+        $reponse = $this->postJson('/api/v1/auth/login', [
+            'email' => self::EMAIL_DIRECTION, 'password' => 'password', 'device_name' => 'coordinateur-web', 'type_utilisateur' => ROLE_COORDINATEUR,
+        ])->assertOk();
+        $this->assertSame($coordinateur->id, $reponse->json('data.user_id') ?? $reponse->json('data.user.id'));
+
+        // « Mot de passe oublié » depuis l'Admin Web vise aussi le compte Administrateur.
+        $this->postJson('/api/v1/auth/mot-de-passe/oublie', ['email' => self::EMAIL_DIRECTION])->assertOk();
+        $this->assertNotNull($admin->fresh()->password_reset_code);
+        $this->assertNull($coordinateur->fresh()->password_reset_code);
+    }
+
+    public function test_un_mauvais_mot_de_passe_reste_refuse(): void
+    {
+        $this->compte(self::EMAIL_DIRECTION, ROLE_COORDINATEUR, STATUT_COMPTE_ACTIF);
+
+        $this->postJson('/api/v1/auth/login', ['email' => self::EMAIL_DIRECTION, 'password' => 'faux', 'device_name' => 'admin-web'])
+            ->assertUnprocessable();
+    }
 }

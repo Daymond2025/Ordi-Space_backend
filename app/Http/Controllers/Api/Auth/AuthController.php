@@ -16,6 +16,7 @@ use App\Notifications\OtpCodeNotification;
 use App\Notifications\PasswordResetCodeNotification;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\ValidationException;
@@ -97,16 +98,16 @@ class AuthController extends Controller
     {
         // Le rôle est optionnel : les apps à rôle unique l'envoient pour
         // distinguer sans ambiguïté un compte quand le même e-mail sert
-        // aussi à un compte d'un AUTRE rôle ; sans ce champ, on garde le
-        // comportement historique (premier compte non-Client trouvé) —
-        // cas de l'Admin Web, qui sert à la fois Coordinateur et Administrateur.
-        $requete = User::where('email', $request->string('email'));
-        if ($request->filled('type_utilisateur')) {
-            $requete->where('type_utilisateur', $request->string('type_utilisateur'));
-        }
-        $user = $requete->first();
+        // aussi à un compte d'un AUTRE rôle. Sans ce champ (Admin Web, qui
+        // sert à la fois l'Administrateur et le Coordinateur), on prend le
+        // compte le plus élevé dont le mot de passe correspond : la direction
+        // a un compte Administrateur ET un compte Coordinateur avec le même
+        // e-mail, et doit arriver en Administrateur sur l'Admin Web (et non
+        // sur le premier compte créé).
+        $user = $this->comptesParEmail($request)
+            ->first(fn (User $compte) => Hash::check($request->string('password'), $compte->password));
 
-        if (! $user || $user->type_utilisateur === ROLE_CLIENT || ! Hash::check($request->string('password'), $user->password)) {
+        if (! $user) {
             throw ValidationException::withMessages([
                 'email' => ['Identifiants invalides.'],
             ]);
@@ -170,11 +171,7 @@ class AuthController extends Controller
      */
     public function oublierMotDePasse(OublierMotDePasseRequest $request): JsonResponse
     {
-        $requete = User::where('email', $request->string('email'));
-        if ($request->filled('type_utilisateur')) {
-            $requete->where('type_utilisateur', $request->string('type_utilisateur'));
-        }
-        $user = $requete->first();
+        $user = $this->comptesParEmail($request)->first();
 
         if ($user && $user->peutReinitialiserMotDePasse() && $user->statut_compte === STATUT_COMPTE_ACTIF) {
             $user->notify(new PasswordResetCodeNotification($user->emettreCodeReinitialisation()));
@@ -193,11 +190,7 @@ class AuthController extends Controller
      */
     public function reinitialiserMotDePasse(ReinitialiserMotDePasseRequest $request): JsonResponse
     {
-        $requete = User::where('email', $request->string('email'));
-        if ($request->filled('type_utilisateur')) {
-            $requete->where('type_utilisateur', $request->string('type_utilisateur'));
-        }
-        $user = $requete->first();
+        $user = $this->comptesParEmail($request)->first();
 
         // Même message qu'un mauvais code, pour ne pas confirmer/infirmer
         // l'existence du compte à cette étape non plus.
@@ -236,6 +229,31 @@ class AuthController extends Controller
         $user->tokens()->delete();
 
         return $this->success(['message' => 'Mot de passe mis à jour — connectez-vous avec votre nouveau mot de passe.']);
+    }
+
+    /**
+     * Comptes du personnel (jamais Client) correspondant à l'e-mail, du plus
+     * prioritaire au moins prioritaire : actif d'abord, puis Administrateur,
+     * Coordinateur, autres rôles, puis le plus ancien. Filtré sur le rôle si
+     * l'app l'envoie (`type_utilisateur`).
+     *
+     * @return Collection<int, User>
+     */
+    private function comptesParEmail(Request $request): Collection
+    {
+        $requete = User::whereRaw('LOWER(email) = ?', [mb_strtolower(trim((string) $request->string('email')))])
+            ->where('type_utilisateur', '!=', ROLE_CLIENT);
+        if ($request->filled('type_utilisateur')) {
+            $requete->where('type_utilisateur', $request->string('type_utilisateur'));
+        }
+
+        $priorite = [ROLE_ADMINISTRATEUR, ROLE_COORDINATEUR];
+
+        return $requete->get()->sortBy(fn (User $compte) => [
+            $compte->statut_compte === STATUT_COMPTE_ACTIF ? 0 : 1,
+            ($rang = array_search($compte->type_utilisateur, $priorite, true)) === false ? count($priorite) : $rang,
+            $compte->id,
+        ])->values();
     }
 
     public function logout(Request $request): JsonResponse
