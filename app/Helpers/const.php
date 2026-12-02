@@ -354,7 +354,7 @@ defined('TYPE_LOCALITE_VILLE') || define('TYPE_LOCALITE_VILLE', 'ville');
 // seuls ces 11 espaces peuvent être individuellement accordés/retirés.
 defined('ESPACES_ADMIN') || define('ESPACES_ADMIN', [
     'operations', 'commandes', 'clients', 'commerciaux', 'fournisseurs',
-    'livreurs', 'maintenance', 'coordinateurs', 'finance', 'reports', 'partenaires',
+    'livreurs', 'maintenance', 'coordinateurs', 'finance', 'reports', 'partenaires', 'recruteurs',
 ]);
 
 // --- Partenaires Ordi'Space ----------------------------------------------
@@ -399,3 +399,23 @@ defined('APPEL_SONNERIE_SECONDES') || define('APPEL_SONNERIE_SECONDES', 45);
 defined('APPEL_RAPPEL_PUSH_SECONDES') || define('APPEL_RAPPEL_PUSH_SECONDES', 8);
 defined('APPEL_INACTIVITE_SECONDES') || define('APPEL_INACTIVITE_SECONDES', 30);
 defined('TYPES_SIGNAL_APPEL') || define('TYPES_SIGNAL_APPEL', ['offre', 'reponse', 'ice']);
+
+// --- Système QR Commerces (Recruteur) — repris de Daymond -------------------
+defined('QR_STATUS_NON_CONFIGURE') || define('QR_STATUS_NON_CONFIGURE', 'non_configure');
+defined('QR_STATUS_CONFIGURE') || define('QR_STATUS_CONFIGURE', 'configure');
+defined('QR_STATUS_ACTIF') || define('QR_STATUS_ACTIF', 'actif');
+defined('QR_STATUS_DESACTIVE') || define('QR_STATUS_DESACTIVE', 'desactive');
+defined('QR_PREFIX_DEFAULT') || define('QR_PREFIX_DEFAULT', 'ABJ');
+defined('QR_STOCKAGE_DISQUE') || define('QR_STOCKAGE_DISQUE', 'public');
+defined('COMMERCE_ACTIVITES') || define('COMMERCE_ACTIVITES', [
+    'boutique', 'magasin', 'restaurant', 'mobile_money', 'cybercafe', 'pharmacie', 'salon', 'librairie', 'autres',
+]);
+
+// Rémunération du Recruteur (mêmes règles que l'agent terrain Daymond).
+defined('RECRUTEUR_INSTANT_COMMISSION') || define('RECRUTEUR_INSTANT_COMMISSION', 100);   // par commerce validé, immédiat
+defined('RECRUTEUR_DAILY_QUOTA') || define('RECRUTEUR_DAILY_QUOTA', 15);                // commerces par « jour payé »
+defined('RECRUTEUR_DAILY_RATE') || define('RECRUTEUR_DAILY_RATE', 2000);                // FCFA par tranche de 15 (payé le samedi)
+defined('RECRUTEUR_WEEKLY_QUOTA') || define('RECRUTEUR_WEEKLY_QUOTA', 90);              // objectif hebdomadaire
+defined('RECRUTEUR_WEEKLY_MAX_DAYS') || define('RECRUTEUR_WEEKLY_MAX_DAYS', 6);         // jours rémunérables / semaine
+defined('RECRUTEUR_PENALTY_PER_MISSING') || define('RECRUTEUR_PENALTY_PER_MISSING', 500);
+defined('RECRUTEUR_RETRAIT_MINIMUM') || define('RECRUTEUR_RETRAIT_MINIMUM', 500);

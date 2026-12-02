@@ -9,11 +9,11 @@ use App\Models\JournalAudit;
 use App\Models\LigneCommande;
 use App\Models\Livraison;
 use App\Models\NotificationOrdispace;
-use App\Services\NotificationService;
 use App\Models\Paiement;
 use App\Models\Produit;
 use App\Models\User;
 use App\Models\UtilisationPrivilege;
+use App\Services\NotificationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -32,6 +32,10 @@ class MoiController extends Controller
         if ($user->type_utilisateur === ROLE_CLIENT) {
             $data['code_parrainage'] = $user->client->code_parrainage;
             $data['solde_portefeuille'] = $user->client->solde_portefeuille;
+        }
+
+        if ($user->type_utilisateur === ROLE_RECRUTEUR) {
+            $data['ville'] = $user->profilRecruteur?->ville;
         }
 
         if ($user->type_utilisateur === ROLE_LIVREUR) {

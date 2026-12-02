@@ -1,58 +1,61 @@
 <?php
-use App\Http\Controllers\Api\AppelController;
+
 use App\Http\Controllers\Api\Admin\AdministrateurController;
+use App\Http\Controllers\Api\Admin\ApprovisionnementPartenaireController as AdminApprovisionnementPartenaireController;
 use App\Http\Controllers\Api\Admin\AssistantIaController as AdminAssistantIaController;
+use App\Http\Controllers\Api\Admin\BoutiqueController as AdminBoutiqueController;
 use App\Http\Controllers\Api\Admin\ClientController;
-use App\Http\Controllers\Api\Admin\ImportClientController;
 use App\Http\Controllers\Api\Admin\CommandeController as AdminCommandeController;
+use App\Http\Controllers\Api\Admin\CommercialController as AdminCommercialController;
 use App\Http\Controllers\Api\Admin\CoordinateurController as AdminCoordinateurController;
 use App\Http\Controllers\Api\Admin\FideliteController;
-use App\Http\Controllers\Api\Admin\CommercialController as AdminCommercialController;
+use App\Http\Controllers\Api\Admin\ImportClientController;
 use App\Http\Controllers\Api\Admin\LivreurController as AdminLivreurController;
-use App\Http\Controllers\Api\Admin\ApprovisionnementPartenaireController as AdminApprovisionnementPartenaireController;
-use App\Http\Controllers\Api\Admin\PartenaireController as AdminPartenaireController;
 use App\Http\Controllers\Api\Admin\NouvelleCommandeClientController as AdminNouvelleCommandeClientController;
-use App\Http\Controllers\Api\CommandePartenaireClientController;
-use App\Http\Controllers\Api\Partenaire\ApprovisionnementController as PartenaireApprovisionnementController;
-use App\Http\Controllers\Api\Partenaire\CommandeController as PartenaireCommandeController;
-use App\Http\Controllers\Api\Partenaire\ConversationController as PartenaireConversationController;
-use App\Http\Controllers\Api\Partenaire\EspacePartenaireController;
-use App\Http\Controllers\Api\Partenaire\SavController as PartenaireSavController;
+use App\Http\Controllers\Api\Admin\PartenaireController as AdminPartenaireController;
+use App\Http\Controllers\Api\Admin\QrCommercesController as AdminQrCommercesController;
+use App\Http\Controllers\Api\Admin\RetraitController as AdminRetraitController;
 use App\Http\Controllers\Api\Admin\StatistiqueController;
 use App\Http\Controllers\Api\Admin\UtilisateurController;
+use App\Http\Controllers\Api\AppelController;
 use App\Http\Controllers\Api\AssistantIaController;
 use App\Http\Controllers\Api\Auth\AuthController;
+use App\Http\Controllers\Api\Auth\TelephoneAuthController;
 use App\Http\Controllers\Api\BoutiqueController;
 use App\Http\Controllers\Api\BoutiquePubliqueController;
-use App\Http\Controllers\Api\Admin\BoutiqueController as AdminBoutiqueController;
-use App\Http\Controllers\Api\Admin\RetraitController as AdminRetraitController;
-use App\Http\Controllers\Api\ParametreController;
-use App\Http\Controllers\Api\PortefeuilleController;
-use App\Http\Controllers\Api\Auth\TelephoneAuthController;
 use App\Http\Controllers\Api\CategorieController;
 use App\Http\Controllers\Api\ClientRapideController;
 use App\Http\Controllers\Api\CommandeController;
-use App\Http\Controllers\Api\CommercialController;
-use App\Http\Controllers\Api\LivreurController;
+use App\Http\Controllers\Api\CommandePartenaireClientController;
 use App\Http\Controllers\Api\Commercial\EspaceController as CommercialEspaceController;
+use App\Http\Controllers\Api\CommercialController;
 use App\Http\Controllers\Api\Coordinateur\EspaceController as CoordinateurEspaceController;
 use App\Http\Controllers\Api\Coordinateur\PortefeuilleController as CoordinateurPortefeuilleController;
 use App\Http\Controllers\Api\FournisseurController;
+use App\Http\Controllers\Api\GarantieController;
 use App\Http\Controllers\Api\Garantix\AbonnementController;
 use App\Http\Controllers\Api\Garantix\ExclusionController;
 use App\Http\Controllers\Api\Garantix\FormuleController;
-use App\Http\Controllers\Api\GarantieController;
 use App\Http\Controllers\Api\LivraisonController;
+use App\Http\Controllers\Api\LivreurController;
 use App\Http\Controllers\Api\LocaliteController;
 use App\Http\Controllers\Api\MessageController;
 use App\Http\Controllers\Api\MoiController;
 use App\Http\Controllers\Api\PaiementController;
 use App\Http\Controllers\Api\PanierController;
+use App\Http\Controllers\Api\ParametreController;
+use App\Http\Controllers\Api\Partenaire\ApprovisionnementController as PartenaireApprovisionnementController;
+use App\Http\Controllers\Api\Partenaire\CommandeController as PartenaireCommandeController;
+use App\Http\Controllers\Api\Partenaire\ConversationController as PartenaireConversationController;
+use App\Http\Controllers\Api\Partenaire\EspacePartenaireController;
+use App\Http\Controllers\Api\Partenaire\SavController as PartenaireSavController;
+use App\Http\Controllers\Api\PortefeuilleController;
 use App\Http\Controllers\Api\PrivilegeController;
 use App\Http\Controllers\Api\ProduitController;
 use App\Http\Controllers\Api\PushSubscriptionController;
 use App\Http\Controllers\Api\QuestionFrequenteController;
 use App\Http\Controllers\Api\ReclamationController;
+use App\Http\Controllers\Api\Recruteur\RecruteurController;
 use App\Http\Controllers\Api\ReponseRapideController;
 use App\Http\Controllers\Api\RetourController;
 use App\Http\Controllers\Api\Sav\DemandeSavController;
@@ -232,6 +235,21 @@ Route::prefix('v1')->group(function () {
 
         // Espace Partenaire (app Partenaire) — tout part du partenaire du
         // jeton courant, voir Api\Partenaire\ControleurPartenaire.
+        // Espace Recruteur (système QR Commerces repris de Daymond) — voir Recruteur\RecruteurController.
+        Route::prefix('recruteur')->middleware('role:'.ROLE_RECRUTEUR)->group(function () {
+            Route::get('dashboard', [RecruteurController::class, 'dashboard']);
+            Route::get('qr/check/{qrIdentifier}', [RecruteurController::class, 'verifierQr']);
+            Route::post('qr/check-affiliate', [RecruteurController::class, 'verifierCommercant']);
+            Route::post('qr/associate', [RecruteurController::class, 'associer']);
+            Route::get('commerces', [RecruteurController::class, 'commerces']);
+            Route::post('commerces', [RecruteurController::class, 'enregistrerCommerce'])->middleware('throttle:30,1');
+            Route::get('commerces/{id}', [RecruteurController::class, 'commerce'])->whereNumber('id');
+            Route::get('wallet', [RecruteurController::class, 'portefeuille']);
+            Route::get('wallet/withdrawals', [RecruteurController::class, 'retraits']);
+            Route::post('wallet/withdrawal', [RecruteurController::class, 'demanderRetrait'])->middleware('throttle:10,1');
+            Route::put('wallet/withdrawals/{id}/annuler', [RecruteurController::class, 'annulerRetrait'])->whereNumber('id');
+        });
+
         Route::prefix('partenaire')->middleware('role:'.ROLE_PARTENAIRE)->group(function () {
             Route::get('moi', [EspacePartenaireController::class, 'moi']);
             Route::get('accueil', [EspacePartenaireController::class, 'accueil']);
@@ -416,7 +434,7 @@ Route::prefix('v1')->group(function () {
         Route::get('retours', [RetourController::class, 'index']);
         Route::post('retours/{retour}/traiter', [RetourController::class, 'traiter'])->middleware('permission:'.PERMISSION_RETOURS_TRAITER);
 
-        Route::middleware('permission:'.PERMISSION_LIVRAISONS_GERER)->group(function () { 
+        Route::middleware('permission:'.PERMISSION_LIVRAISONS_GERER)->group(function () {
             Route::get('livraisons', [LivraisonController::class, 'index']);
             Route::post('livraisons/{livraison}/affecter', [LivraisonController::class, 'affecter']);
             Route::post('livraisons/{livraison}/accepter', [LivraisonController::class, 'accepter']);
@@ -683,6 +701,34 @@ Route::prefix('v1')->group(function () {
 
             Route::middleware('espace:commerciaux')->group(function () {
                 Route::get('commerciaux/tableau-de-bord', [AdminCommercialController::class, 'tableauDeBord']);
+            });
+
+            // Recruteurs & QR Commerces (espace qr-commerces de l'admin Daymond).
+            Route::prefix('qr')->middleware('espace:recruteurs')->group(function () {
+                Route::get('templates', [AdminQrCommercesController::class, 'templates']);
+                Route::post('templates', [AdminQrCommercesController::class, 'creerTemplate']);
+                Route::get('templates/{id}', [AdminQrCommercesController::class, 'template'])->whereNumber('id');
+                Route::post('templates/{id}', [AdminQrCommercesController::class, 'modifierTemplate'])->whereNumber('id'); // POST : FormData avec fichier
+                Route::delete('templates/{id}', [AdminQrCommercesController::class, 'supprimerTemplate'])->whereNumber('id');
+                Route::get('batches', [AdminQrCommercesController::class, 'lots']);
+                Route::post('batches', [AdminQrCommercesController::class, 'creerLot']);
+                Route::get('batches/{id}', [AdminQrCommercesController::class, 'lot'])->whereNumber('id');
+                Route::get('batches/{id}/status', [AdminQrCommercesController::class, 'statutLot'])->whereNumber('id');
+                Route::get('codes', [AdminQrCommercesController::class, 'codes']);
+                Route::get('codes/stats', [AdminQrCommercesController::class, 'statsCodes']);
+                Route::get('codes/{id}', [AdminQrCommercesController::class, 'code'])->whereNumber('id');
+                Route::post('codes/{id}/toggle', [AdminQrCommercesController::class, 'basculerCode'])->whereNumber('id');
+                Route::get('agents', [AdminQrCommercesController::class, 'recruteurs']);
+                Route::get('agents/stats', [AdminQrCommercesController::class, 'statsRecruteurs']);
+                Route::get('agents/{id}', [AdminQrCommercesController::class, 'recruteur'])->whereNumber('id');
+                Route::post('agents/{id}/toggle', [AdminQrCommercesController::class, 'basculerRecruteur'])->whereNumber('id');
+                Route::get('commerces', [AdminQrCommercesController::class, 'commerces']);
+                Route::get('commerces/stats', [AdminQrCommercesController::class, 'statsCommerces']);
+                Route::get('commerces/{id}', [AdminQrCommercesController::class, 'commerce'])->whereNumber('id');
+                Route::post('commerces/{id}/toggle', [AdminQrCommercesController::class, 'basculerCommerce'])->whereNumber('id');
+                Route::get('agent-withdrawals', [AdminQrCommercesController::class, 'retraits']);
+                Route::put('agent-withdrawals/{id}/valider', [AdminQrCommercesController::class, 'validerRetrait'])->whereNumber('id');
+                Route::put('agent-withdrawals/{id}/refuser', [AdminQrCommercesController::class, 'refuserRetrait'])->whereNumber('id');
             });
 
             Route::middleware('espace:finance')->group(function () {

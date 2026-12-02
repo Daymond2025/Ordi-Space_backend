@@ -8,6 +8,7 @@ use App\Http\Requests\Auth\InscrireTelephoneRequest;
 use App\Models\Client;
 use App\Models\Fournisseur;
 use App\Models\Livreur;
+use App\Models\Recruteur;
 use App\Models\User;
 use App\Services\Whatsapp\WhatsappOtpSender;
 use Illuminate\Http\JsonResponse;
@@ -29,9 +30,7 @@ use Illuminate\Validation\ValidationException;
  */
 class TelephoneAuthController extends Controller
 {
-    public function __construct(private readonly WhatsappOtpSender $whatsapp)
-    {
-    }
+    public function __construct(private readonly WhatsappOtpSender $whatsapp) {}
 
     public function demanderOtp(DemanderOtpTelephoneRequest $request): JsonResponse
     {
@@ -104,6 +103,13 @@ class TelephoneAuthController extends Controller
                     'photo_permis' => $request->file('photo_permis')->store(LIVREUR_DOCUMENT_DOSSIER, IMAGE_PRODUIT_DISQUE),
                     'photo_cni' => $request->file('photo_cni')->store(LIVREUR_DOCUMENT_DOSSIER, IMAGE_PRODUIT_DISQUE),
                     'photo_carte_grise' => $request->file('photo_carte_grise')->store(LIVREUR_DOCUMENT_DOSSIER, IMAGE_PRODUIT_DISQUE),
+                ]),
+                // Revendeur : aucun sous-profil — sa Boutique (ventes, liens, portefeuille) est rattachée à son compte.
+                ROLE_REVENDEUR => null,
+                // Recruteur : petit profil (ville) — portefeuille et progression créés à la volée.
+                ROLE_RECRUTEUR => Recruteur::create([
+                    'user_id' => $user->id,
+                    'ville' => $request->filled('ville') ? $request->string('ville')->toString() : null,
                 ]),
             };
 

@@ -11,8 +11,8 @@ use App\Models\Localite;
 use App\Models\Produit;
 use App\Models\VenteBoutique;
 use App\Models\Vitrine;
-use Illuminate\Http\JsonResponse;
 use App\Services\CommandePubliqueService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -38,7 +38,7 @@ class BoutiqueController extends Controller
      */
     public function genererLien(Request $request, Produit $produit): JsonResponse
     {
-        abort_unless(in_array($request->user()->type_utilisateur, [ROLE_LIVREUR, ROLE_TECHNICIEN_MAINTENANCE], true), 403);
+        abort_unless(in_array($request->user()->type_utilisateur, roles_apporteurs_affaire(), true), 403);
         abort_unless($produit->estVisibleALaVente(), 404);
 
         $lien = LienAffilie::firstOrCreate(
@@ -63,7 +63,7 @@ class BoutiqueController extends Controller
     public function commander(Request $request, CommandePubliqueService $service): JsonResponse
     {
         $vendeur = $request->user();
-        abort_unless(in_array($vendeur->type_utilisateur, [ROLE_LIVREUR, ROLE_TECHNICIEN_MAINTENANCE], true), 403);
+        abort_unless(in_array($vendeur->type_utilisateur, roles_apporteurs_affaire(), true), 403);
 
         $data = $request->validate([
             'produit_id' => ['required', 'integer'],
@@ -107,7 +107,7 @@ class BoutiqueController extends Controller
     /** Fiche du fournisseur d'un produit (détail produit) — null pour un produit publié directement par l'Admin. */
     public function fournisseurProduit(Request $request, Produit $produit): JsonResponse
     {
-        abort_unless(in_array($request->user()->type_utilisateur, [ROLE_LIVREUR, ROLE_TECHNICIEN_MAINTENANCE], true), 403);
+        abort_unless(in_array($request->user()->type_utilisateur, roles_apporteurs_affaire(), true), 403);
         abort_unless($produit->estVisibleALaVente(), 404);
 
         return $this->success(['fournisseur' => $produit->fournisseur?->fichePourLivreur()]);
@@ -120,7 +120,7 @@ class BoutiqueController extends Controller
      */
     public function fournisseurs(Request $request): JsonResponse
     {
-        abort_unless(in_array($request->user()->type_utilisateur, [ROLE_LIVREUR, ROLE_TECHNICIEN_MAINTENANCE], true), 403);
+        abort_unless(in_array($request->user()->type_utilisateur, roles_apporteurs_affaire(), true), 403);
         $livreurId = $request->user()->id;
 
         $produitIds = LienAffilie::where('livreur_id', $livreurId)->pluck('produit_id')
@@ -149,7 +149,7 @@ class BoutiqueController extends Controller
      */
     public function ventes(Request $request): JsonResponse
     {
-        abort_unless(in_array($request->user()->type_utilisateur, [ROLE_LIVREUR, ROLE_TECHNICIEN_MAINTENANCE], true), 403);
+        abort_unless(in_array($request->user()->type_utilisateur, roles_apporteurs_affaire(), true), 403);
 
         $data = $request->validate([
             'statut' => ['nullable', Rule::in(array_keys(VenteBoutique::statutsCommandeParStatutAffiche()))],
@@ -198,7 +198,7 @@ class BoutiqueController extends Controller
      */
     public function liens(Request $request): JsonResponse
     {
-        abort_unless(in_array($request->user()->type_utilisateur, [ROLE_LIVREUR, ROLE_TECHNICIEN_MAINTENANCE], true), 403);
+        abort_unless(in_array($request->user()->type_utilisateur, roles_apporteurs_affaire(), true), 403);
 
         $liens = LienAffilie::where('livreur_id', $request->user()->id)
             ->with(['produit.images', 'ventes.commande'])
@@ -219,7 +219,7 @@ class BoutiqueController extends Controller
      */
     public function lien(Request $request, LienAffilie $lien): JsonResponse
     {
-        abort_unless(in_array($request->user()->type_utilisateur, [ROLE_LIVREUR, ROLE_TECHNICIEN_MAINTENANCE], true) && $lien->livreur_id === $request->user()->id, 403);
+        abort_unless(in_array($request->user()->type_utilisateur, roles_apporteurs_affaire(), true) && $lien->livreur_id === $request->user()->id, 403);
 
         $lien->load(['produit.images', 'ventes.commande']);
 
@@ -253,7 +253,7 @@ class BoutiqueController extends Controller
     public function profil(Request $request): JsonResponse
     {
         $user = $request->user();
-        abort_unless(in_array($user->type_utilisateur, [ROLE_LIVREUR, ROLE_TECHNICIEN_MAINTENANCE], true), 403);
+        abort_unless(in_array($user->type_utilisateur, roles_apporteurs_affaire(), true), 403);
 
         $vitrine = Vitrine::pour($user);
         $parStatut = VenteBoutique::statutsCommandeParStatutAffiche();

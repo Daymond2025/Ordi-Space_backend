@@ -5,6 +5,7 @@ namespace App\Models;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
@@ -16,7 +17,7 @@ use Spatie\Permission\Traits\HasRoles;
 class User extends Authenticatable
 {
     /** @use HasFactory<UserFactory> */
-    use HasFactory, Notifiable, HasApiTokens, HasRoles;
+    use HasApiTokens, HasFactory, HasRoles, Notifiable;
 
     protected $fillable = [
         'nom',
@@ -141,6 +142,24 @@ class User extends Authenticatable
     public function administrateur(): HasOne
     {
         return $this->hasOne(Administrateur::class);
+    }
+
+    /** Profil du Recruteur (ville) — système QR Commerces. */
+    public function profilRecruteur(): HasOne
+    {
+        return $this->hasOne(Recruteur::class);
+    }
+
+    /** Commerces recrutés par ce Recruteur (système QR Commerces). */
+    public function commercesRecrutes(): HasMany
+    {
+        return $this->hasMany(Commerce::class, 'recruteur_id');
+    }
+
+    /** "Prénom Nom" (ou le nom seul). */
+    public function nomComplet(): string
+    {
+        return trim(($this->prenom ?? '').' '.$this->nom);
     }
 
     /**

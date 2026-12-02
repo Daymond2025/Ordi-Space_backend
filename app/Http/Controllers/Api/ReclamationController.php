@@ -22,7 +22,7 @@ class ReclamationController extends Controller
      * facturation…, pas une panne matérielle à diagnostiquer).
      */
     private const ROLES_AUTORISES_A_DEPOSER = [
-        ROLE_CLIENT, ROLE_FOURNISSEUR, ROLE_COMMERCIAL, ROLE_LIVREUR, ROLE_TECHNICIEN_MAINTENANCE,
+        ROLE_CLIENT, ROLE_FOURNISSEUR, ROLE_COMMERCIAL, ROLE_LIVREUR, ROLE_TECHNICIEN_MAINTENANCE, ROLE_REVENDEUR,
     ];
 
     public function index(Request $request): JsonResponse

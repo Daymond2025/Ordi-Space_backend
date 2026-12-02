@@ -21,6 +21,11 @@ defined('ROLE_TECHNICIEN_MAINTENANCE') || define('ROLE_TECHNICIEN_MAINTENANCE', 
 defined('ROLE_ADMINISTRATEUR') || define('ROLE_ADMINISTRATEUR', 'administrateur');
 // Représentant d'Ordi'Space dans une ou plusieurs villes (voir le modèle Partenaire).
 defined('ROLE_PARTENAIRE') || define('ROLE_PARTENAIRE', 'partenaire');
+// Apporteur d'affaire qui revend les produits du catalogue Ordi'Space (liens, vitrine,
+// commissions) — même Boutique que le Livreur, dans sa propre app (app Revendeur).
+defined('ROLE_REVENDEUR') || define('ROLE_REVENDEUR', 'revendeur');
+// Recruteur (ex-« agent terrain » Daymond) : recrute des commerces et leur pose une affiche QR Ordi'Space.
+defined('ROLE_RECRUTEUR') || define('ROLE_RECRUTEUR', 'recruteur');
 
 // --- Sous-type Commercial -------------------------------------------------
 defined('TYPE_COMMERCIAL_HUMAIN') || define('TYPE_COMMERCIAL_HUMAIN', 'humain');
@@ -103,7 +108,8 @@ if (! function_exists('roles_auto_inscription_telephone')) {
      */
     function roles_auto_inscription_telephone(): array
     {
-        return [ROLE_CLIENT, ...roles_auto_inscription()];
+        // Le Revendeur s'inscrit seulement par téléphone (pas d'inscription e-mail/mot de passe).
+        return [ROLE_CLIENT, ...roles_auto_inscription(), ROLE_REVENDEUR, ROLE_RECRUTEUR];
     }
 }
 
@@ -143,6 +149,18 @@ if (! function_exists('roles_provisionnes_par_admin')) {
      */
     function roles_provisionnes_par_admin(): array
     {
-        return [ROLE_COORDINATEUR, ROLE_TECHNICIEN_MAINTENANCE, ROLE_CLIENT, ROLE_FOURNISSEUR, ROLE_LIVREUR, ROLE_COMMERCIAL, ROLE_PARTENAIRE];
+        return [ROLE_COORDINATEUR, ROLE_TECHNICIEN_MAINTENANCE, ROLE_CLIENT, ROLE_FOURNISSEUR, ROLE_LIVREUR, ROLE_COMMERCIAL, ROLE_PARTENAIRE, ROLE_REVENDEUR, ROLE_RECRUTEUR];
+    }
+}
+
+if (! function_exists('roles_apporteurs_affaire')) {
+    /**
+     * « Apporteurs d'affaire » : revendent les produits du catalogue via la
+     * Boutique (liens affiliés, vitrine, QR) et touchent la commission
+     * apporteur — Livreur, Technicien de maintenance et Revendeur.
+     */
+    function roles_apporteurs_affaire(): array
+    {
+        return [ROLE_LIVREUR, ROLE_TECHNICIEN_MAINTENANCE, ROLE_REVENDEUR];
     }
 }

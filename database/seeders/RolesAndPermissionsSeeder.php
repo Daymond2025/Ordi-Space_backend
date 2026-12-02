@@ -100,6 +100,10 @@ class RolesAndPermissionsSeeder extends Seeder
         // Espace Partenaire : cloisonné par rôle + propriété (routes "partenaire/…"),
         // aucune permission transverse — il ne voit jamais le circuit Ordi'Space.
         ROLE_PARTENAIRE => [],
+        // Apporteur d'affaire (app Revendeur) : Boutique cloisonnée par rôle (roles_apporteurs_affaire()).
+        ROLE_REVENDEUR => [],
+        // Recruteur (système QR Commerces) : routes "recruteur/…" cloisonnées par rôle.
+        ROLE_RECRUTEUR => [],
         ROLE_ADMINISTRATEUR => null, // reçoit toutes les permissions, voir plus bas.
     ];
 

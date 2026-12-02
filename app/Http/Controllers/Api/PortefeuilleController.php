@@ -25,7 +25,7 @@ class PortefeuilleController extends Controller
     /** Soldes : disponible, gain total cumulé, en attente de validation… (voir PortefeuilleCommissions). */
     public function resume(Request $request): JsonResponse
     {
-        abort_unless(in_array($request->user()->type_utilisateur, [ROLE_LIVREUR, ROLE_TECHNICIEN_MAINTENANCE], true), 403);
+        abort_unless(in_array($request->user()->type_utilisateur, roles_apporteurs_affaire(), true), 403);
 
         return $this->success([
             ...PortefeuilleCommissions::resume($request->user()),
@@ -40,7 +40,7 @@ class PortefeuilleController extends Controller
      */
     public function commissions(Request $request): JsonResponse
     {
-        abort_unless(in_array($request->user()->type_utilisateur, [ROLE_LIVREUR, ROLE_TECHNICIEN_MAINTENANCE], true), 403);
+        abort_unless(in_array($request->user()->type_utilisateur, roles_apporteurs_affaire(), true), 403);
 
         $parStatut = VenteBoutique::statutsCommandeParStatutAffiche();
 
@@ -72,7 +72,7 @@ class PortefeuilleController extends Controller
     /** Onglet "Mes retraits" : ses demandes, plus récentes d'abord. */
     public function retraits(Request $request): JsonResponse
     {
-        abort_unless(in_array($request->user()->type_utilisateur, [ROLE_LIVREUR, ROLE_TECHNICIEN_MAINTENANCE], true), 403);
+        abort_unless(in_array($request->user()->type_utilisateur, roles_apporteurs_affaire(), true), 403);
 
         return $this->success(
             DemandeRetrait::where('user_id', $request->user()->id)
@@ -93,7 +93,7 @@ class PortefeuilleController extends Controller
     public function demander(Request $request): JsonResponse
     {
         $user = $request->user();
-        abort_unless(in_array($user->type_utilisateur, [ROLE_LIVREUR, ROLE_TECHNICIEN_MAINTENANCE], true), 403);
+        abort_unless(in_array($user->type_utilisateur, roles_apporteurs_affaire(), true), 403);
 
         $data = $request->validate([
             'montant' => ['required', 'integer', 'min:'.RETRAIT_MONTANT_MINIMUM],
@@ -129,7 +129,7 @@ class PortefeuilleController extends Controller
         NotificationAdminService::notifierTousLesAdmins(
             'retrait_demande',
             'Nouvelle demande de retrait',
-            "{$user->nom} demande un retrait de ".number_format($data['montant'], 0, ',', ' ')." FCFA."
+            "{$user->nom} demande un retrait de ".number_format($data['montant'], 0, ',', ' ').' FCFA.'
         );
 
         return $this->success($this->formaterRetrait($retrait), status: 201);
@@ -139,7 +139,7 @@ class PortefeuilleController extends Controller
     public function annuler(Request $request, DemandeRetrait $retrait): JsonResponse
     {
         abort_unless(
-            in_array($request->user()->type_utilisateur, [ROLE_LIVREUR, ROLE_TECHNICIEN_MAINTENANCE], true) && $retrait->user_id === $request->user()->id,
+            in_array($request->user()->type_utilisateur, roles_apporteurs_affaire(), true) && $retrait->user_id === $request->user()->id,
             403
         );
 

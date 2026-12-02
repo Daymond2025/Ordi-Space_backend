@@ -9,6 +9,7 @@ use App\Models\Coordinateur;
 use App\Models\Fournisseur;
 use App\Models\Livreur;
 use App\Models\Partenaire;
+use App\Models\Recruteur;
 use App\Models\TechnicienMaintenance;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
@@ -17,8 +18,8 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
-use Illuminate\Validation\ValidationException;
 use Illuminate\Validation\Rules\Password;
+use Illuminate\Validation\ValidationException;
 
 class UtilisateurController extends Controller
 {
@@ -55,7 +56,7 @@ class UtilisateurController extends Controller
         // Même règle pour le Partenaire (app Partenaire = téléphone+OTP) et
         // le Commercial (entité interne, compte créé par l'Admin avec son
         // numéro, plus d'auto-inscription).
-        $estTechnicien = in_array($request->input('type_utilisateur'), [ROLE_TECHNICIEN_MAINTENANCE, ROLE_PARTENAIRE, ROLE_COMMERCIAL], true);
+        $estTechnicien = in_array($request->input('type_utilisateur'), [ROLE_TECHNICIEN_MAINTENANCE, ROLE_PARTENAIRE, ROLE_COMMERCIAL, ROLE_REVENDEUR, ROLE_RECRUTEUR], true);
 
         // Comptes supprimés : leur e-mail/téléphone redevient disponible.
         $type = $request->input('type_utilisateur');
@@ -94,6 +95,8 @@ class UtilisateurController extends Controller
             // Ordi'Space et villes couvertes (voir Admin\PartenaireController).
             'nom_boutique' => ['required_if:type_utilisateur,'.ROLE_PARTENAIRE, 'nullable', 'string', 'max:150'],
             'adresse_boutique' => ['nullable', 'string', 'max:255'],
+            // Recruteur : ville d'activité (facultative).
+            'ville' => ['nullable', 'string', 'max:100'],
             'remise_defaut' => ['nullable', 'numeric', 'min:0', 'max:90'],
             'localite_ids' => ['required_if:type_utilisateur,'.ROLE_PARTENAIRE, 'nullable', 'array', 'min:1'],
             'localite_ids.*' => ['integer', 'distinct', 'exists:localites,id'],
@@ -162,6 +165,8 @@ class UtilisateurController extends Controller
                     'adresse_boutique' => $data['adresse_boutique'] ?? null,
                     'remise_defaut' => $data['remise_defaut'] ?? 0,
                 ])->localites()->sync($data['localite_ids']),
+                ROLE_REVENDEUR => null,
+                ROLE_RECRUTEUR => Recruteur::firstOrCreate(['user_id' => $user->id], ['ville' => $data['ville'] ?? null]),
             };
 
             $user->assignRole($data['type_utilisateur']);
