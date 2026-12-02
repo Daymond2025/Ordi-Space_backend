@@ -354,7 +354,7 @@ defined('TYPE_LOCALITE_VILLE') || define('TYPE_LOCALITE_VILLE', 'ville');
 // seuls ces 11 espaces peuvent être individuellement accordés/retirés.
 defined('ESPACES_ADMIN') || define('ESPACES_ADMIN', [
     'operations', 'commandes', 'clients', 'commerciaux', 'fournisseurs',
-    'livreurs', 'maintenance', 'coordinateurs', 'finance', 'reports', 'partenaires', 'recruteurs',
+    'livreurs', 'maintenance', 'coordinateurs', 'finance', 'reports', 'partenaires', 'recruteurs', 'revendeurs',
 ]);
 
 // --- Partenaires Ordi'Space ----------------------------------------------

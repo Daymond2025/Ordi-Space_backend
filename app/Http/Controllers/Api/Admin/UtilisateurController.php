@@ -31,7 +31,19 @@ class UtilisateurController extends Controller
             $query->where('type_utilisateur', $request->string('type_utilisateur'));
         }
 
-        return $this->success($query->latest()->paginate(paginate_per_page($request)));
+        // Recherche par nom, prénom, téléphone ou e-mail (écrans Revendeurs/Recruteurs).
+        if ($request->filled('search')) {
+            $terme = '%'.$request->string('search').'%';
+            $query->where(fn ($q) => $q->where('nom', 'like', $terme)->orWhere('prenom', 'like', $terme)
+                ->orWhere('telephone', 'like', $terme)->orWhere('email', 'like', $terme));
+        }
+
+        // Recruteur : sa ville (profil) accompagne le compte.
+        if ($request->string('type_utilisateur')->toString() === ROLE_RECRUTEUR) {
+            $query->with('profilRecruteur');
+        }
+
+        return $this->success($query->latest()->latest('id')->paginate(paginate_per_page($request)));
     }
 
     public function show(User $utilisateur): JsonResponse
@@ -192,7 +204,26 @@ class UtilisateurController extends Controller
             // Partenaire, Commercial) n'ont pas d'e-mail.
             'email' => ['sometimes', 'nullable', 'email', Rule::unique('users', 'email')->ignore($utilisateur->id)->where('type_utilisateur', $utilisateur->type_utilisateur)],
             'telephone' => ['nullable', 'string', 'max:30'],
+            // Recruteur uniquement : ville d'activité (profil Recruteur).
+            'ville' => ['sometimes', 'nullable', 'string', 'max:100'],
         ]);
+
+        // Le téléphone est l'identifiant de connexion de ces rôles : pas de doublon dans un même rôle.
+        if (in_array($utilisateur->type_utilisateur, [ROLE_REVENDEUR, ROLE_RECRUTEUR], true) && array_key_exists('telephone', $data)) {
+            abort_if(blank($data['telephone']), 422, 'Le numéro de téléphone est obligatoire pour ce compte.');
+            $data['telephone'] = normaliser_telephone($data['telephone']);
+            abort_if(
+                User::where('telephone', $data['telephone'])->where('type_utilisateur', $utilisateur->type_utilisateur)
+                    ->where('id', '!=', $utilisateur->id)->where('statut_compte', '!=', STATUT_COMPTE_SUPPRIME)->exists(),
+                422,
+                'Ce numéro est déjà utilisé par un autre compte de ce rôle.'
+            );
+        }
+
+        if ($utilisateur->type_utilisateur === ROLE_RECRUTEUR && array_key_exists('ville', $data)) {
+            Recruteur::updateOrCreate(['user_id' => $utilisateur->id], ['ville' => $data['ville']]);
+        }
+        unset($data['ville']);
 
         $utilisateur->update($data);
 
