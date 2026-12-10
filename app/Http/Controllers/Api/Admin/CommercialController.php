@@ -6,10 +6,14 @@ use App\Http\Controllers\Controller;
 use App\Models\Commande;
 use App\Models\Commercial;
 use App\Models\DemandeRetrait;
+use App\Models\Parametre;
 use App\Models\TransactionPortefeuilleCommercial;
 use App\Models\User;
 use App\Services\CommissionCommercial;
+use App\Services\PerformanceCommerciaux;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 /**
  * KPIs agrégés pour le "Tableau de bord" de l'espace Commerciaux — même
@@ -95,5 +99,54 @@ class CommercialController extends Controller
             'retraits' => ['par_statut' => $retraitsParStatut],
             'top_commerciaux' => $topCommerciaux,
         ]);
+    }
+
+    /**
+     * Performance & classements : métriques par commercial sur la période
+     * (?periode=semaine|mois|mois_dernier|30j|trimestre|annee|tout,
+     * ?categorie=interne|independant), score, statut, objectifs et séries.
+     */
+    public function performance(Request $request, PerformanceCommerciaux $performance): JsonResponse
+    {
+        $data = $request->validate([
+            'periode' => ['nullable', Rule::in(PerformanceCommerciaux::PERIODES)],
+            'categorie' => ['nullable', Rule::in(CATEGORIES_COMMERCIAL)],
+        ]);
+
+        return $this->success($performance->calculer($data['periode'] ?? 'mois', $data['categorie'] ?? null));
+    }
+
+    /** Objectifs mensuels par défaut, par catégorie (ventes et chiffre d'affaires ; 0 = pas d'objectif). */
+    public function modifierObjectifs(Request $request): JsonResponse
+    {
+        $regles = [];
+        foreach (CATEGORIES_COMMERCIAL as $categorie) {
+            $regles["{$categorie}.ventes"] = ['required', 'integer', 'min:0', 'max:100000'];
+            $regles["{$categorie}.ca"] = ['required', 'numeric', 'min:0', 'max:100000000000'];
+        }
+        $data = $request->validate($regles);
+
+        $objectifs = [];
+        foreach (CATEGORIES_COMMERCIAL as $categorie) {
+            $objectifs[$categorie] = ['ventes' => (int) $data[$categorie]['ventes'], 'ca' => (float) $data[$categorie]['ca']];
+        }
+        Parametre::ecrire(PerformanceCommerciaux::CLE_OBJECTIFS, json_encode($objectifs));
+
+        return $this->success(PerformanceCommerciaux::objectifsParDefaut());
+    }
+
+    /** Objectif mensuel propre à un commercial (null = objectif par défaut de sa catégorie). */
+    public function modifierObjectifCommercial(Request $request, Commercial $commercial): JsonResponse
+    {
+        abort_if($commercial->type_commercial !== TYPE_COMMERCIAL_HUMAIN, 422, 'Les objectifs ne concernent que les commerciaux humains.');
+
+        $data = $request->validate([
+            'objectif_ventes_mensuel' => ['present', 'nullable', 'integer', 'min:0', 'max:100000'],
+            'objectif_ca_mensuel' => ['present', 'nullable', 'numeric', 'min:0', 'max:100000000000'],
+        ]);
+
+        $commercial->update($data);
+
+        return $this->success($commercial->only(['user_id', 'objectif_ventes_mensuel', 'objectif_ca_mensuel']));
     }
 }

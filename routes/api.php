@@ -701,6 +701,10 @@ Route::prefix('v1')->group(function () {
 
             Route::middleware('espace:commerciaux')->group(function () {
                 Route::get('commerciaux/tableau-de-bord', [AdminCommercialController::class, 'tableauDeBord']);
+                // Performance & classements (métriques, score, objectifs).
+                Route::get('commerciaux/performance', [AdminCommercialController::class, 'performance']);
+                Route::put('commerciaux/objectifs', [AdminCommercialController::class, 'modifierObjectifs']);
+                Route::patch('commerciaux/{commercial}/objectif', [AdminCommercialController::class, 'modifierObjectifCommercial']);
             });
 
             // Recruteurs & QR Commerces (espace qr-commerces de l'admin Daymond).

@@ -9,16 +9,19 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class Commercial extends Model
 {
     protected $table = 'commerciaux';
+
     protected $primaryKey = 'user_id';
+
     public $incrementing = false;
 
     protected $fillable = [
         'user_id', 'type_commercial', 'categorie_commercial', 'matricule', 'nom_modele_ia', 'nom_entreprise', 'localisation', 'solde_portefeuille',
+        'objectif_ventes_mensuel', 'objectif_ca_mensuel',
     ];
 
     protected function casts(): array
     {
-        return ['solde_portefeuille' => 'decimal:2'];
+        return ['solde_portefeuille' => 'decimal:2', 'objectif_ventes_mensuel' => 'integer', 'objectif_ca_mensuel' => 'decimal:2'];
     }
 
     public function user(): BelongsTo
