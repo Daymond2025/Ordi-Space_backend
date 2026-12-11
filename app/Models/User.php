@@ -43,6 +43,7 @@ class User extends Authenticatable
         return [
             'email_verified_at' => 'datetime',
             'derniere_connexion' => 'datetime',
+            'derniere_activite' => 'datetime',
             'two_factor_expires_at' => 'datetime',
             'password_reset_expires_at' => 'datetime',
             'password' => 'hashed',
@@ -154,6 +155,12 @@ class User extends Authenticatable
     public function commercesRecrutes(): HasMany
     {
         return $this->hasMany(Commerce::class, 'recruteur_id');
+    }
+
+    /** En ligne : activité API récente (app ouverte), voir MarquerActiviteUtilisateur. */
+    public function estEnLigne(): bool
+    {
+        return $this->derniere_activite !== null && $this->derniere_activite->gte(now()->subSeconds(PRESENCE_EN_LIGNE_SECONDES));
     }
 
     /** "Prénom Nom" (ou le nom seul). */

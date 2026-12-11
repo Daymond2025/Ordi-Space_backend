@@ -703,6 +703,7 @@ Route::prefix('v1')->group(function () {
                 Route::get('commerciaux/tableau-de-bord', [AdminCommercialController::class, 'tableauDeBord']);
                 // Performance & classements (métriques, score, objectifs).
                 Route::get('commerciaux/performance', [AdminCommercialController::class, 'performance']);
+                Route::get('commerciaux/commissions', [AdminCommercialController::class, 'commissions']);
                 Route::put('commerciaux/objectifs', [AdminCommercialController::class, 'modifierObjectifs']);
                 Route::patch('commerciaux/{commercial}/objectif', [AdminCommercialController::class, 'modifierObjectifCommercial']);
             });

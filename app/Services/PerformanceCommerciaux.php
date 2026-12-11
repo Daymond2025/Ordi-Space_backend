@@ -91,7 +91,7 @@ class PerformanceCommerciaux
         ['debut' => $debut, 'fin' => $fin, 'precedent' => $precedent] = self::bornes($periode);
         $maintenant = CarbonImmutable::now();
 
-        $commerciaux = Commercial::with('user:id,nom,prenom,telephone,photo,statut_compte,created_at')
+        $commerciaux = Commercial::with('user:id,nom,prenom,telephone,photo,statut_compte,created_at,derniere_activite')
             ->where('type_commercial', TYPE_COMMERCIAL_HUMAIN)
             ->when($categorie && in_array($categorie, CATEGORIES_COMMERCIAL, true), fn ($q) => $q->where('categorie_commercial', $categorie))
             ->get()
@@ -175,6 +175,7 @@ class PerformanceCommerciaux
                 'telephone' => $c->user->telephone,
                 'photo' => $c->user->photo,
                 'statut_compte' => $c->user->statut_compte,
+                'en_ligne' => $c->user->estEnLigne(),
                 'categorie_commercial' => $c->categorie_commercial,
                 'commandes_envoyees' => $envoyees,
                 'ventes' => $ventes,

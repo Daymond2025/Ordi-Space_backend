@@ -5,8 +5,8 @@ namespace App\Http\Controllers\Api\Auth;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Auth\LoginRequest;
 use App\Http\Requests\Auth\OublierMotDePasseRequest;
-use App\Http\Requests\Auth\ReinitialiserMotDePasseRequest;
 use App\Http\Requests\Auth\RegisterRequest;
+use App\Http\Requests\Auth\ReinitialiserMotDePasseRequest;
 use App\Http\Requests\Auth\VerifyOtpRequest;
 use App\Models\Commercial;
 use App\Models\Fournisseur;
@@ -178,7 +178,7 @@ class AuthController extends Controller
         }
 
         return $this->success([
-            'message' => "Si un compte existe avec cette adresse, un code de réinitialisation vient de lui être envoyé par e-mail.",
+            'message' => 'Si un compte existe avec cette adresse, un code de réinitialisation vient de lui être envoyé par e-mail.',
         ]);
     }
 
@@ -270,7 +270,7 @@ class AuthController extends Controller
 
     private function issueSession(User $user, string $deviceName): array
     {
-        $user->forceFill(['derniere_connexion' => now()])->save();
+        $user->forceFill(['derniere_connexion' => now(), 'derniere_activite' => now()])->save();
 
         $token = $user->createToken($deviceName)->plainTextToken;
 

@@ -10,6 +10,7 @@ use App\Models\Parametre;
 use App\Models\TransactionPortefeuilleCommercial;
 use App\Models\User;
 use App\Services\CommissionCommercial;
+use App\Services\CommissionsCommerciauxRapport;
 use App\Services\PerformanceCommerciaux;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -32,7 +33,23 @@ class CommercialController extends Controller
 
         $comptes = User::query()->where('type_utilisateur', ROLE_COMMERCIAL)
             ->whereIn('id', $idsHumains)
-            ->get(['id', 'created_at', 'statut_compte']);
+            ->get(['id', 'nom', 'prenom', 'photo', 'created_at', 'statut_compte', 'derniere_activite', 'derniere_connexion']);
+
+        // Présence : app ouverte = activité API récente (MarquerActiviteUtilisateur).
+        $categories = Commercial::whereIn('user_id', $idsHumains)->pluck('categorie_commercial', 'user_id');
+        $presence = $comptes
+            ->filter(fn (User $u) => $u->statut_compte !== STATUT_COMPTE_SUPPRIME && ($u->derniere_activite || $u->derniere_connexion))
+            ->sortByDesc(fn (User $u) => $u->derniere_activite ?? $u->derniere_connexion)
+            ->map(fn (User $u) => [
+                'user_id' => $u->id,
+                'nom' => $u->nom,
+                'prenom' => $u->prenom,
+                'photo' => $u->photo,
+                'categorie_commercial' => $categories[$u->id] ?? null,
+                'en_ligne' => $u->estEnLigne(),
+                'derniere_activite' => $u->derniere_activite ?? $u->derniere_connexion,
+            ])
+            ->values();
 
         $inscriptionsParSemaine = [];
         for ($i = 7; $i >= 0; $i--) {
@@ -80,6 +97,14 @@ class CommercialController extends Controller
                 'nouveaux_7j' => $comptes->where('created_at', '>=', now()->subDays(7))->count(),
                 'nouveaux_30j' => $comptes->where('created_at', '>=', now()->subDays(30))->count(),
             ],
+            'presence' => [
+                'en_ligne' => $presence->where('en_ligne', true)->count(),
+                'actifs_aujourdhui' => $presence->filter(fn ($p) => $p['derniere_activite']->isToday())->count(),
+                'actifs_7j' => $presence->filter(fn ($p) => $p['derniere_activite']->gte(now()->subDays(7)))->count(),
+                'seuil_secondes' => PRESENCE_EN_LIGNE_SECONDES,
+                // En ligne d'abord, puis les plus récemment vus.
+                'recents' => $presence->take(12)->values(),
+            ],
             'inscriptions_par_semaine' => $inscriptionsParSemaine,
             'commandes' => [
                 'total' => $commandesParStatut->sum(),
@@ -114,6 +139,17 @@ class CommercialController extends Controller
         ]);
 
         return $this->success($performance->calculer($data['periode'] ?? 'mois', $data['categorie'] ?? null));
+    }
+
+    /**
+     * Commissions des commerciaux par catégorie (interne 1 000 F / indépendant
+     * 2 500 F par produit vendu) et par commercial (?periode=…).
+     */
+    public function commissions(Request $request, CommissionsCommerciauxRapport $rapport): JsonResponse
+    {
+        $data = $request->validate(['periode' => ['nullable', Rule::in(PerformanceCommerciaux::PERIODES)]]);
+
+        return $this->success($rapport->calculer($data['periode'] ?? 'mois'));
     }
 
     /** Objectifs mensuels par défaut, par catégorie (ventes et chiffre d'affaires ; 0 = pas d'objectif). */

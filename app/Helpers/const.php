@@ -419,3 +419,6 @@ defined('RECRUTEUR_WEEKLY_QUOTA') || define('RECRUTEUR_WEEKLY_QUOTA', 90);      
 defined('RECRUTEUR_WEEKLY_MAX_DAYS') || define('RECRUTEUR_WEEKLY_MAX_DAYS', 6);         // jours rémunérables / semaine
 defined('RECRUTEUR_PENALTY_PER_MISSING') || define('RECRUTEUR_PENALTY_PER_MISSING', 500);
 defined('RECRUTEUR_RETRAIT_MINIMUM') || define('RECRUTEUR_RETRAIT_MINIMUM', 500);
+
+// Présence : « en ligne » si l'app a appelé l'API dans ce délai (elle interroge l'API toutes les 10 à 30 s).
+defined('PRESENCE_EN_LIGNE_SECONDES') || define('PRESENCE_EN_LIGNE_SECONDES', 120);
