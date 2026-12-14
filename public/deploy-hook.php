@@ -99,6 +99,10 @@ try {
 // serveur, jamais un cache de config figé par un déploiement précédent.
 executerEtape($etapes, $kernel, 'config:clear', 'config:clear');
 
+// Régénère bootstrap/cache/packages.php : composer tourne avec --no-scripts
+// en CI, donc les fournisseurs des nouveaux paquets ne seraient jamais découverts.
+executerEtape($etapes, $kernel, 'package:discover', 'package:discover');
+
 executerEtape($etapes, $kernel, 'migrate', 'migrate', ['--force' => true]);
 
 // Idempotent (firstOrCreate / findOrCreate partout) : provisionne
