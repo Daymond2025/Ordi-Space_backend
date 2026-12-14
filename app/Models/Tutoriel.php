@@ -10,7 +10,7 @@ class Tutoriel extends Model
 {
     protected $table = 'tutoriels';
 
-    protected $fillable = ['titre', 'type', 'url_video', 'contenu', 'image_couverture', 'statut', 'date_publication'];
+    protected $fillable = ['titre', 'type', 'url_video', 'fichier_video', 'contenu', 'image_couverture', 'statut', 'date_publication'];
 
     protected $appends = ['id_video_youtube'];
 
@@ -52,6 +52,19 @@ class Tutoriel extends Model
         return Attribute::make(
             get: fn (?string $value) => $value ? Storage::disk(IMAGE_PRODUIT_DISQUE)->url($value) : null,
         );
+    }
+
+    /** Vidéo téléversée : chemin relatif en base, URL publique à la lecture. */
+    protected function fichierVideo(): Attribute
+    {
+        return Attribute::make(
+            get: fn (?string $value) => $value ? Storage::disk(IMAGE_PRODUIT_DISQUE)->url($value) : null,
+        );
+    }
+
+    public function cheminVideo(): ?string
+    {
+        return $this->getRawOriginal('fichier_video');
     }
 
     public function cheminStockage(): ?string

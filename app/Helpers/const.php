@@ -202,6 +202,13 @@ defined('TYPE_TUTORIEL_FORMATION') || define('TYPE_TUTORIEL_FORMATION', 'formati
 // Formation spécifique de vente : créée par l'Admin, visible des seuls commerciaux.
 defined('TYPE_TUTORIEL_FORMATION_VENTE') || define('TYPE_TUTORIEL_FORMATION_VENTE', 'formation_vente');
 defined('TUTORIEL_DOSSIER') || define('TUTORIEL_DOSSIER', 'tutoriels');
+// Vidéos de formation téléversées par l'Admin : envoi découpé en morceaux
+// (contourne upload_max_filesize de l'hébergement), assemblées côté serveur.
+defined('TUTORIEL_VIDEO_DOSSIER') || define('TUTORIEL_VIDEO_DOSSIER', 'tutoriels/videos');
+defined('TUTORIEL_VIDEO_MIMES_AUTORISES') || define('TUTORIEL_VIDEO_MIMES_AUTORISES', 'mp4,mov,webm,m4v');
+defined('TUTORIEL_VIDEO_MAX_POIDS_KO') || define('TUTORIEL_VIDEO_MAX_POIDS_KO', 512000); // 500 Mo
+defined('TELEVERSEMENT_MORCEAU_MAX_KO') || define('TELEVERSEMENT_MORCEAU_MAX_KO', 5120); // 5 Mo par morceau
+defined('TELEVERSEMENT_DOSSIER') || define('TELEVERSEMENT_DOSSIER', 'televersements');
 
 // --- Journal d'audit (fil "Activités" de la fiche client admin) ---------
 defined('ACTION_COMMANDE_CREEE') || define('ACTION_COMMANDE_CREEE', 'commande_creee');

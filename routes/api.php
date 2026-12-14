@@ -486,6 +486,11 @@ Route::prefix('v1')->group(function () {
         Route::post('tutoriels/{tutoriel}/vu', [TutorielController::class, 'marquerVu']);
         Route::middleware('permission:'.PERMISSION_TUTORIELS_GERER)->group(function () {
             Route::post('tutoriels', [TutorielController::class, 'store']);
+            // Vidéo de formation envoyée par morceaux : limite propre (une vidéo
+            // de 500 Mo = 100 appels), hors de la limite globale « api ».
+            Route::post('tutoriels/videos', [TutorielController::class, 'televerserVideo'])
+                ->withoutMiddleware(ThrottleRequests::class.':api')
+                ->middleware('throttle:televersements');
             Route::put('tutoriels/{tutoriel}', [TutorielController::class, 'update']);
             Route::delete('tutoriels/{tutoriel}', [TutorielController::class, 'destroy']);
         });

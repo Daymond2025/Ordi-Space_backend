@@ -39,6 +39,11 @@ class AppServiceProvider extends ServiceProvider
         // Appels internes : l'app interroge l'état de l'appel et les signaux
         // WebRTC environ chaque seconde pendant la mise en relation — hors de
         // la limite globale « api », avec une limite propre plus large.
+        // Téléversement de vidéos de formation par morceaux (Admin).
+        RateLimiter::for('televersements', function (Request $request) {
+            return Limit::perMinute(240)->by('televersements:'.($request->user()?->id ?: $request->ip()));
+        });
+
         RateLimiter::for('appels', function (Request $request) {
             return Limit::perMinute(240)->by('appels:'.($request->user()?->id ?: $request->ip()));
         });
