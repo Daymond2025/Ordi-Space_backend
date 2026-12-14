@@ -10,6 +10,7 @@ use App\Http\Controllers\Api\Admin\CommercialController as AdminCommercialContro
 use App\Http\Controllers\Api\Admin\CoordinateurController as AdminCoordinateurController;
 use App\Http\Controllers\Api\Admin\FideliteController;
 use App\Http\Controllers\Api\Admin\ImportClientController;
+use App\Http\Controllers\Api\Admin\JetonMcpController as AdminJetonMcpController;
 use App\Http\Controllers\Api\Admin\LivreurController as AdminLivreurController;
 use App\Http\Controllers\Api\Admin\NouvelleCommandeClientController as AdminNouvelleCommandeClientController;
 use App\Http\Controllers\Api\Admin\PartenaireController as AdminPartenaireController;
@@ -671,6 +672,10 @@ Route::prefix('v1')->group(function () {
             Route::put('parametres/support', [ParametreController::class, 'modifierSupport']);
             Route::put('parametres/contact-commercial', [ParametreController::class, 'modifierContactCommercial']);
             Route::put('parametres/contact-fournisseur', [ParametreController::class, 'modifierContactFournisseur']);
+            // Connecteur Claude (serveur MCP lecture seule /mcp) : jetons d'accès — super-admin uniquement.
+            Route::get('mcp/jetons', [AdminJetonMcpController::class, 'index']);
+            Route::post('mcp/jetons', [AdminJetonMcpController::class, 'store'])->middleware('throttle:10,1');
+            Route::post('mcp/jetons/{jeton}/revoquer', [AdminJetonMcpController::class, 'revoquer']);
 
             Route::middleware('espace:clients')->group(function () {
                 Route::get('clients', [ClientController::class, 'index']);
