@@ -12,6 +12,7 @@ use App\Models\Produit;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 
 class CommandeController extends Controller
@@ -195,13 +196,24 @@ class CommandeController extends Controller
             'lignes.produit.fournisseur.user',
             'lignes.garantie',
             'livraison.livreur.user',
-            'livraison.adresse',
+            'livraison.adresse.localite',
             'paiement',
             'acompte',
             'privilege',
             'parrain.user',
         ]);
         $commande->setAttribute('reliquat', $commande->reliquat());
+
+        // Détail complet pour l'Admin : total net, lieu lisible, photo de
+        // preuve et historique des actions (journal), en un seul appel.
+        $commande->setAttribute('montant_net', $commande->montantNet());
+        $commande->setAttribute('zone_livraison', $commande->livraison?->adresse?->libelleZone());
+        $preuve = $commande->livraison?->preuve_livraison;
+        $commande->setAttribute('preuve_livraison_url', $preuve ? Storage::disk(IMAGE_PRODUIT_DISQUE)->url($preuve) : null);
+        $commande->setAttribute('historique', JournalAudit::where('commande_id', $commande->id)
+            ->with('acteur:id,nom,prenom,type_utilisateur')
+            ->orderBy('date_heure')
+            ->get(['id', 'action', 'details', 'date_heure', 'acteur_id']));
 
         return $this->success($commande);
     }

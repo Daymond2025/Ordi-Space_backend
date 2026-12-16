@@ -58,6 +58,35 @@ class CommandeAdminEnrichieTest extends TestCase
         $this->assertSame(6, $ligne->duree_garantie_mois);
     }
 
+    public function test_le_detail_admin_d_une_commande_donne_toutes_les_informations(): void
+    {
+        $admin = $this->creerAdmin();
+        $commercial = $this->creerCommercial();
+        $client = $this->creerClient(['telephone' => '+2250700000001']);
+        $produit = $this->creerProduitPhysique();
+        $adresse = $this->creerAdresseAvecLocalite($client);
+        $adresse->update(['precision_lieu' => 'Derrière la pharmacie']);
+
+        $commandeId = $this->actingAs($commercial)->postJson('/api/v1/commandes', [
+            'client_id' => $client->id,
+            'adresse_id' => $adresse->id,
+            'lignes' => [['produit_id' => $produit->id, 'quantite' => 1]],
+            'frais_livraison' => 2000,
+            'notes' => 'Appeler avant de passer',
+        ])->assertCreated()->json('data.id');
+
+        $fiche = $this->actingAs($admin)->getJson("/api/v1/admin/commandes/{$commandeId}")->assertOk();
+
+        $fiche->assertJsonPath('data.client.user.telephone', '+2250700000001')
+            ->assertJsonPath('data.notes', 'Appeler avant de passer')
+            ->assertJsonPath('data.commercial.user_id', $commercial->id)
+            ->assertJsonPath('data.preuve_livraison_url', null);
+        $this->assertStringContainsString('Derrière la pharmacie', $fiche->json('data.zone_livraison'));
+        $this->assertEquals((float) $fiche->json('data.montant_total') + 2000, $fiche->json('data.montant_net'));
+        $this->assertNotEmpty($fiche->json('data.livraison.adresse.localite.nom'));
+        $this->assertIsArray($fiche->json('data.historique'));
+    }
+
     public function test_ces_surcharges_sont_ignorees_pour_un_role_non_admin(): void
     {
         $commercial = $this->creerCommercial();
