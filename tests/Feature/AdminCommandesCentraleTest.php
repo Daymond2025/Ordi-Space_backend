@@ -123,6 +123,9 @@ class AdminCommandesCentraleTest extends TestCase
         $this->assertSame('Laptop Page Acheteur', $ligne['nom_produit']);
         $this->assertSame(STATUT_COMMANDE_EN_ATTENTE, $ligne['statut_commande']);
         $this->assertSame('Fanta Traoré', $ligne['client']);
+        $this->assertSame(1, $ligne['quantite']);
+        $this->assertArrayHasKey('photo', $ligne);
+        $this->assertArrayHasKey('commercial', $ligne);
         // La confirmation payée en ligne est visible, et déduite du reliquat du client.
         $this->assertSame(200, $ligne['confirmation']['montant']);
         $this->assertSame(STATUT_PAIEMENT_CONFIRME, $ligne['confirmation']['statut']);

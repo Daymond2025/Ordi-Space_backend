@@ -49,7 +49,7 @@ class CommandeController extends Controller
 
         $terme = trim($data['q'] ?? '');
 
-        $commandes = Commande::with(['client.user', 'lignes.produit', 'canalVente', 'venteBoutique.livreur:id,nom,prenom', 'livraison.livreur.user:id,nom,prenom', 'paiement', 'acompte'])
+        $commandes = Commande::with(['client.user', 'lignes.produit.images', 'commercial.user:id,nom,prenom', 'canalVente', 'venteBoutique.livreur:id,nom,prenom', 'livraison.livreur.user:id,nom,prenom', 'paiement', 'acompte'])
             ->when($data['statut'] ?? null, fn ($q, $statut) => $q->where('statut_commande', $statut))
             ->when(($data['origine'] ?? null) === 'boutique', fn ($q) => $q->whereHas('venteBoutique'))
             ->when(($data['origine'] ?? null) === 'directe', fn ($q) => $q->whereDoesntHave('venteBoutique'))
@@ -78,7 +78,13 @@ class CommandeController extends Controller
                     'client' => trim(($client?->prenom ?? '').' '.($client?->nom ?? '')),
                     'client_telephone' => $client?->telephone,
                     'nom_produit' => $commande->lignes->first()?->produit?->nom_produit,
+                    // Photo du premier produit : vignette de la liste des commandes.
+                    'photo' => $commande->lignes->first()?->produit?->images->first()?->url_image,
+                    'quantite' => (int) $commande->lignes->sum('quantite'),
                     'nombre_lignes' => $commande->lignes->count(),
+                    'commercial' => $commande->commercial?->user
+                        ? trim(($commande->commercial->user->prenom ?? '').' '.($commande->commercial->user->nom ?? ''))
+                        : null,
                     'montant_total' => (float) $commande->montant_total,
                     'total_a_payer' => $commande->montantNet(),
                     'canal' => $commande->canalVente?->nom_canal,
