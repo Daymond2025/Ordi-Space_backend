@@ -589,6 +589,14 @@ Route::prefix('v1')->group(function () {
                     ->middleware('permission:'.PERMISSION_COMMERCIAUX_CONSULTER);
                 Route::patch('commerciaux/{commercial}/statut', [CommercialController::class, 'changerStatut'])
                     ->middleware('permission:'.PERMISSION_COMMERCIAUX_GERER);
+                // Produits assignés : aucun = tout le catalogue ; au moins un =
+                // le commercial ne voit et ne vend plus que ceux-là.
+                Route::get('commerciaux/{commercial}/produits', [CommercialController::class, 'produits'])
+                    ->middleware('permission:'.PERMISSION_COMMERCIAUX_CONSULTER);
+                Route::post('commerciaux/{commercial}/produits', [CommercialController::class, 'assignerProduits'])
+                    ->middleware('permission:'.PERMISSION_COMMERCIAUX_GERER);
+                Route::delete('commerciaux/{commercial}/produits/{produit}', [CommercialController::class, 'desassignerProduit'])
+                    ->middleware('permission:'.PERMISSION_COMMERCIAUX_GERER);
                 // CRUD de l'équipe commerciale par le coordinateur (écran Agent).
                 Route::post('commerciaux', [CommercialController::class, 'creer'])
                     ->middleware('permission:'.PERMISSION_COMMERCIAUX_GERER);

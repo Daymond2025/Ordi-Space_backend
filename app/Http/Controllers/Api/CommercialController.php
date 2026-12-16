@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Commande;
 use App\Models\Commercial;
 use App\Models\JournalAudit;
+use App\Models\Produit;
 use App\Models\User;
 use App\Services\CommissionCommercial;
 use Illuminate\Http\JsonResponse;
@@ -297,6 +298,103 @@ class CommercialController extends Controller
         }
 
         return $this->success(['supprime' => true]);
+    }
+
+    /**
+     * Produits assignés au commercial (fiche commercial, Coordinateur et
+     * Admin). `restreint` : vrai dès qu'au moins un produit est assigné — le
+     * commercial ne voit et ne vend alors plus que ceux-là ; faux = il voit
+     * tout le catalogue.
+     */
+    public function produits(Request $request, Commercial $commercial): JsonResponse
+    {
+        abort_unless($request->user()->can(PERMISSION_COMMERCIAUX_CONSULTER), 403);
+
+        $produits = $commercial->produitsAssignes()
+            ->with(['images', 'fournisseur.user:id,nom,prenom'])
+            ->orderByPivot('created_at', 'desc')
+            ->get();
+
+        $acteurs = User::whereIn('id', $produits->pluck('pivot.assigne_par')->filter()->unique())
+            ->get(['id', 'nom', 'prenom'])
+            ->keyBy('id');
+
+        return $this->success([
+            'restreint' => $produits->isNotEmpty(),
+            'produits' => $produits->map(function (Produit $produit) use ($acteurs) {
+                $acteur = $acteurs->get($produit->pivot->assigne_par);
+                $nomFournisseur = trim(($produit->fournisseur?->user?->prenom ?? '').' '.($produit->fournisseur?->user?->nom ?? ''));
+
+                return [
+                    'produit_id' => $produit->id,
+                    'nom_produit' => $produit->nom_produit,
+                    'photo' => $produit->images->first()?->url_image,
+                    'prix_vente' => (float) ($produit->prix_vente ?? $produit->prix),
+                    'statut_produit' => $produit->statut_produit,
+                    'quantite_stock' => (int) $produit->quantite_stock,
+                    'fournisseur' => $produit->fournisseur?->nom_entreprise ?: ($nomFournisseur ?: null),
+                    'assigne_le' => $produit->pivot->created_at,
+                    'assigne_par' => $acteur ? $this->nomComplet($acteur) : null,
+                ];
+            })->values(),
+        ]);
+    }
+
+    /** Assigne un ou plusieurs produits au commercial (ceux déjà assignés sont ignorés). */
+    public function assignerProduits(Request $request, Commercial $commercial): JsonResponse
+    {
+        abort_unless($request->user()->can(PERMISSION_COMMERCIAUX_GERER), 403);
+        $this->verifierCommercialGerable($commercial);
+
+        $data = $request->validate([
+            'produit_ids' => ['required', 'array', 'min:1', 'max:100'],
+            'produit_ids.*' => ['integer', 'distinct', 'exists:produits,id'],
+        ]);
+
+        $dejaAssignes = Commercial::idsProduitsAssignes($commercial->user_id);
+        $nouveaux = array_values(array_diff(array_map('intval', $data['produit_ids']), $dejaAssignes));
+
+        if ($nouveaux !== []) {
+            $commercial->produitsAssignes()->attach(
+                collect($nouveaux)->mapWithKeys(fn (int $id) => [$id => ['assigne_par' => $request->user()->id]])->all(),
+            );
+
+            $noms = Produit::whereIn('id', $nouveaux)->pluck('nom_produit')->implode(', ');
+            JournalAudit::enregistrer(
+                $commercial->user_id,
+                ACTION_COMMERCIAL_PRODUIT_ASSIGNE,
+                'commercial',
+                'A assigné au commercial '.$this->nomComplet($commercial->user).' : '.$noms.'.',
+                donnees: ['produit_ids' => $nouveaux],
+            );
+        }
+
+        return $this->produits($request, $commercial);
+    }
+
+    /** Retire un produit au commercial ; ses commandes passées sur ce produit restent intactes. */
+    public function desassignerProduit(Request $request, Commercial $commercial, Produit $produit): JsonResponse
+    {
+        abort_unless($request->user()->can(PERMISSION_COMMERCIAUX_GERER), 403);
+        $this->verifierCommercialGerable($commercial);
+
+        if ($commercial->produitsAssignes()->detach($produit->id) > 0) {
+            JournalAudit::enregistrer(
+                $commercial->user_id,
+                ACTION_COMMERCIAL_PRODUIT_DESASSIGNE,
+                'commercial',
+                'A retiré au commercial '.$this->nomComplet($commercial->user).' le produit '.$produit->nom_produit.'.',
+                donnees: ['produit_id' => $produit->id],
+            );
+        }
+
+        return $this->produits($request, $commercial);
+    }
+
+    private function verifierCommercialGerable(Commercial $commercial): void
+    {
+        abort_if($commercial->type_commercial !== TYPE_COMMERCIAL_HUMAIN, 404);
+        abort_if($commercial->user->statut_compte === STATUT_COMPTE_SUPPRIME, 422, 'Ce compte est supprimé.');
     }
 
     private function verifierTelephoneLibre(string $telephone, ?int $saufUserId = null): void

@@ -6,6 +6,7 @@ use App\Services\CaracteristiquesProduit;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Facades\Storage;
 
@@ -121,6 +122,13 @@ class Produit extends Model
     public function categorie(): BelongsTo
     {
         return $this->belongsTo(Categorie::class, 'categorie_id');
+    }
+
+    /** Commerciaux à qui ce produit est assigné (voir Commercial::produitsAssignes()). */
+    public function commerciauxAssignes(): BelongsToMany
+    {
+        return $this->belongsToMany(Commercial::class, 'commercial_produit', 'produit_id', 'commercial_id', 'id', 'user_id')
+            ->withTimestamps();
     }
 
     public function images(): HasMany

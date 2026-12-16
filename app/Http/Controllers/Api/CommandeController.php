@@ -7,6 +7,7 @@ use App\Http\Requests\Commande\StoreCommandeRequest;
 use App\Models\Adresse;
 use App\Models\Client;
 use App\Models\Commande;
+use App\Models\Commercial;
 use App\Models\FraisLivraisonProduit;
 use App\Models\Garantie;
 use App\Models\JournalAudit;
@@ -245,12 +246,25 @@ class CommandeController extends Controller
             $lignesAPersister = [];
             $necessiteLivraison = false;
 
+            $produitsAutorises = null;
+            if ($request->user()->type_utilisateur === ROLE_COMMERCIAL) {
+                $assignes = Commercial::idsProduitsAssignes($request->user()->id);
+                $produitsAutorises = $assignes === [] ? null : $assignes;
+            }
+
             foreach ($request->input('lignes') as $ligne) {
                 $produit = $produits->get($ligne['produit_id']);
 
                 if (! $produit) {
                     throw ValidationException::withMessages([
                         'lignes' => ["Le produit #{$ligne['produit_id']} n'est pas disponible à la vente."],
+                    ]);
+                }
+
+                // Commercial avec des produits assignés : il ne vend que ceux-là.
+                if ($produitsAutorises !== null && ! in_array($produit->id, $produitsAutorises, true)) {
+                    throw ValidationException::withMessages([
+                        'lignes' => ["Le produit « {$produit->nom_produit} » ne vous est pas assigné."],
                     ]);
                 }
 

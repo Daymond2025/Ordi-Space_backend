@@ -226,6 +226,9 @@ defined('ACTION_CLIENTS_IMPORTES') || define('ACTION_CLIENTS_IMPORTES', 'clients
 defined('ACTION_COMMERCIAL_MODIFIE') || define('ACTION_COMMERCIAL_MODIFIE', 'commercial_modifie');
 defined('ACTION_COMMERCIAL_STATUT') || define('ACTION_COMMERCIAL_STATUT', 'commercial_statut');
 defined('ACTION_COMMERCIAL_SUPPRIME') || define('ACTION_COMMERCIAL_SUPPRIME', 'commercial_supprime');
+// Produits assignés / désassignés à un commercial (Coordinateur ou Admin).
+defined('ACTION_COMMERCIAL_PRODUIT_ASSIGNE') || define('ACTION_COMMERCIAL_PRODUIT_ASSIGNE', 'commercial_produit_assigne');
+defined('ACTION_COMMERCIAL_PRODUIT_DESASSIGNE') || define('ACTION_COMMERCIAL_PRODUIT_DESASSIGNE', 'commercial_produit_desassigne');
 defined('ACTION_RECLAMATION_CREEE') || define('ACTION_RECLAMATION_CREEE', 'reclamation_creee');
 defined('ACTION_RECLAMATION_MODIFIEE') || define('ACTION_RECLAMATION_MODIFIEE', 'reclamation_modifiee');
 defined('ACTION_RECLAMATION_ANNULEE') || define('ACTION_RECLAMATION_ANNULEE', 'reclamation_annulee');
