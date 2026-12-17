@@ -133,7 +133,8 @@ class CommandeController extends Controller
                 STATUT_COMMANDE_REPORTEE, STATUT_COMMANDE_CLIENT_INJOIGNABLE,
                 STATUT_COMMANDE_NUMERO_INCORRECT, STATUT_COMMANDE_EN_ATTENTE, STATUT_COMMANDE_ANNULEE,
             ])],
-            'motif' => ['nullable', 'string', 'max:255'],
+            'motif' => ['nullable', 'string', 'max:500'],
+            'date_report' => ['nullable', 'date', 'after:now'],
         ]);
 
         $cible = $data['statut_commande'];
@@ -145,7 +146,14 @@ class CommandeController extends Controller
             ]);
         }
 
-        DB::transaction(function () use ($commande, $cible) {
+        DB::transaction(function () use ($commande, $cible, $data, $request) {
+            $commande->enregistrerSuiviClient(
+                $cible,
+                $data['motif'] ?? null,
+                isset($data['date_report']) ? \Illuminate\Support\Carbon::parse($data['date_report']) : null,
+                $request->user()->id,
+            );
+
             // Seule une annulation libère le stock réservé — les autres
             // statuts "problème" laissent la commande vivante, en attente
             // de résolution (même logique que Admin\CommandeController::changerStatut()).
@@ -208,11 +216,21 @@ class CommandeController extends Controller
 
         $data = $request->validate([
             'statut_commande' => ['required', 'in:'.implode(',', $statutsAutorises)],
-            'motif' => ['nullable', 'string', 'max:255'],
+            'motif' => ['nullable', 'string', 'max:500'],
+            // Livraison reportée : nouvelle date convenue avec le client.
+            'date_report' => ['nullable', 'date', 'after:now'],
         ]);
 
         $cible = $data['statut_commande'];
-        $commande->appliquerChangementStatut($cible, coordinateurId: $request->user()->id);
+        DB::transaction(function () use ($commande, $cible, $data, $request) {
+            $commande->enregistrerSuiviClient(
+                $cible,
+                $data['motif'] ?? null,
+                isset($data['date_report']) ? \Illuminate\Support\Carbon::parse($data['date_report']) : null,
+                $request->user()->id,
+            );
+            $commande->appliquerChangementStatut($cible, coordinateurId: $request->user()->id);
+        });
 
         JournalAudit::enregistrer(
             $commande->client_id,

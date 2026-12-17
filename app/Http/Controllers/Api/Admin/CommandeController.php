@@ -12,6 +12,7 @@ use App\Models\Produit;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 
@@ -90,6 +91,9 @@ class CommandeController extends Controller
                         ? ['nom' => trim(($commande->creePar->prenom ?? '').' '.$commande->creePar->nom), 'role' => $commande->creePar->type_utilisateur]
                         : null,
                     'montant_total' => (float) $commande->montant_total,
+                    // Suivi du client : motif (injoignable, report…) et nouvelle date de livraison.
+                    'motif_statut' => $commande->motif_statut,
+                    'date_report' => $commande->date_report,
                     'total_a_payer' => $commande->montantNet(),
                     'canal' => $commande->canalVente?->nom_canal,
                     'origine' => $vente ? 'boutique' : 'directe',
@@ -247,8 +251,14 @@ class CommandeController extends Controller
                 STATUT_COMMANDE_EN_LIVRAISON,
                 STATUT_COMMANDE_LIVREE,
                 STATUT_COMMANDE_ANNULEE,
+                // Suivi du client (joindre le client, prendre sa disponibilité).
+                STATUT_COMMANDE_REPORTEE,
+                STATUT_COMMANDE_CLIENT_INJOIGNABLE,
+                STATUT_COMMANDE_NUMERO_INCORRECT,
             ])],
             'livreur_id' => ['required_if:statut_commande,'.STATUT_COMMANDE_EN_LIVRAISON, 'nullable', 'exists:livreurs,user_id'],
+            'motif' => ['nullable', 'string', 'max:500'],
+            'date_report' => ['nullable', 'date', 'after:now'],
         ]);
 
         $nouveauStatut = $data['statut_commande'];
@@ -258,17 +268,26 @@ class CommandeController extends Controller
         // tel quel (override sans acteur assigné).
         $adminEstCoordinateur = Coordinateur::where('user_id', $request->user()->id)->exists();
 
-        $commande->appliquerChangementStatut(
-            $nouveauStatut,
-            livreurId: $data['livreur_id'] ?? null,
-            coordinateurId: $adminEstCoordinateur ? $request->user()->id : null,
-        );
+        DB::transaction(function () use ($commande, $nouveauStatut, $data, $request, $adminEstCoordinateur) {
+            $commande->enregistrerSuiviClient(
+                $nouveauStatut,
+                $data['motif'] ?? null,
+                isset($data['date_report']) ? \Illuminate\Support\Carbon::parse($data['date_report']) : null,
+                $request->user()->id,
+            );
+            $commande->appliquerChangementStatut(
+                $nouveauStatut,
+                livreurId: $data['livreur_id'] ?? null,
+                coordinateurId: $adminEstCoordinateur ? $request->user()->id : null,
+            );
+        });
 
         JournalAudit::enregistrer(
             $commande->client_id,
             ACTION_COMMANDE_STATUT_MODIFIE,
             'commande',
-            "Statut de la commande n°{$commande->id} changé à « {$nouveauStatut} » par un administrateur.",
+            "Statut de la commande n°{$commande->id} changé à « {$nouveauStatut} » par un administrateur."
+                .(($data['motif'] ?? null) ? " Motif : {$data['motif']}." : ''),
             commandeId: $commande->id,
             donnees: ['statut_apres' => $nouveauStatut],
         );

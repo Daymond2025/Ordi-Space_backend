@@ -22,7 +22,7 @@ class Commande extends Model
 
     protected $fillable = [
         'client_id', 'commercial_id', 'coordinateur_id', 'cree_par_id', 'canal_vente_id',
-        'statut_commande', 'montant_total', 'montant_remise', 'frais_livraison', 'bonus_offerts', 'notes', 'privilege_id', 'date_commande',
+        'statut_commande', 'motif_statut', 'date_report', 'montant_total', 'montant_remise', 'frais_livraison', 'bonus_offerts', 'notes', 'privilege_id', 'date_commande',
         'date_validation', 'parrain_id', 'parrainage_recompense_versee', 'livraison_gratuite_appliquee',
         'commissions_fournisseurs_versees', 'commission_commercial', 'date_transmission',
     ];
@@ -37,6 +37,7 @@ class Commande extends Model
             'date_commande' => 'datetime',
             'date_validation' => 'datetime',
             'date_transmission' => 'datetime',
+            'date_report' => 'datetime',
         ];
     }
 
@@ -381,6 +382,48 @@ class Commande extends Model
      * l'appelant est réellement le responsable de cette validation — laissé
      * à `null` pour ne rien attribuer (ex: override admin sans lien direct).
      */
+    /**
+     * Suivi du client (Admin/Coordinateur) avant le changement de statut :
+     * enregistre le motif (et la nouvelle date si la livraison est
+     * reportée), décale la date de livraison prévue, et publie le motif dans
+     * la discussion de la commande pour que le commercial le voie. À
+     * appeler AVANT appliquerChangementStatut() : les notifications
+     * (CommandeObserver) lisent motif et date sur la commande.
+     */
+    public function enregistrerSuiviClient(string $cible, ?string $motif, ?\Illuminate\Support\Carbon $dateReport, ?int $acteurId): void
+    {
+        $estSuivi = in_array($cible, STATUTS_COMMANDE_SUIVI_CLIENT, true);
+        $motif = $motif !== null && trim($motif) !== '' ? trim($motif) : null;
+        $dateReport = $cible === STATUT_COMMANDE_REPORTEE ? $dateReport : null;
+
+        $this->forceFill([
+            'motif_statut' => $estSuivi ? $motif : null,
+            'date_report' => $dateReport,
+        ])->save();
+
+        if ($dateReport && $this->livraison) {
+            $this->livraison->update(['date_livraison_prevue' => $dateReport]);
+        }
+
+        if (! $estSuivi) {
+            return;
+        }
+
+        $libelle = match ($cible) {
+            STATUT_COMMANDE_REPORTEE => 'Livraison reportée'.($dateReport ? ' au '.$dateReport->locale('fr')->translatedFormat('l j F Y à H\\hi') : ''),
+            STATUT_COMMANDE_CLIENT_INJOIGNABLE => 'Client injoignable',
+            default => 'Numéro incorrect',
+        };
+
+        Message::create([
+            'commande_id' => $this->id,
+            'auteur_id' => $acteurId,
+            'type' => TYPE_MESSAGE_TEXTE,
+            'contenu' => $libelle.'.'.($motif ? " Motif : {$motif}" : ''),
+            'date_envoi' => now(),
+        ]);
+    }
+
     public function appliquerChangementStatut(string $cible, ?int $livreurId = null, ?int $coordinateurId = null): void
     {
         $this->loadMissing('livraison.adresse.localite', 'lignes.produit', 'client.user');

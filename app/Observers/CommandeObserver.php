@@ -88,8 +88,24 @@ class CommandeObserver
                 break;
 
             case STATUT_COMMANDE_REPORTEE:
-                N::notifier($commercial, 'commande_reportee', 'Commande reportée', "La livraison de la commande n°{$id} est reportée.", $lien);
-                N::notifier($client, 'commande_reportee', 'Livraison reportée', "La livraison de votre commande n°{$id} est reportée. Nous vous recontactons.", "/mes-commandes/{$id}");
+                $date = $commande->date_report?->locale('fr')->translatedFormat('l j F à H\\hi');
+                $motifTexte = $commande->motif_statut ? " Motif : {$commande->motif_statut}" : '';
+                N::notifier(
+                    $commercial,
+                    'commande_reportee',
+                    'Commande reportée',
+                    "La livraison de la commande n°{$id} est reportée".($date ? " au {$date}" : '').".{$motifTexte}",
+                    $lien,
+                );
+                N::notifier(
+                    $client,
+                    'commande_reportee',
+                    'Livraison reportée',
+                    $date
+                        ? "La livraison de votre commande n°{$id} est reportée au {$date}."
+                        : "La livraison de votre commande n°{$id} est reportée. Nous vous recontactons.",
+                    "/mes-commandes/{$id}",
+                );
                 break;
 
             case STATUT_COMMANDE_CLIENT_INJOIGNABLE:
@@ -99,7 +115,7 @@ class CommandeObserver
                     array_filter([...N::coordinateursDe($commande), $commercial]),
                     'commande_probleme',
                     'Problème sur une commande',
-                    "Commande n°{$id} : {$motif}. Une action est nécessaire.",
+                    "Commande n°{$id} : {$motif}.".($commande->motif_statut ? " Motif : {$commande->motif_statut}" : ' Une action est nécessaire.'),
                     $lien,
                     urgente: true,
                 );

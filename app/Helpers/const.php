@@ -73,6 +73,9 @@ defined('STATUT_COMMANDE_ANNULEE') || define('STATUT_COMMANDE_ANNULEE', 'annulee
 defined('STATUT_COMMANDE_REPORTEE') || define('STATUT_COMMANDE_REPORTEE', 'reportee');
 defined('STATUT_COMMANDE_CLIENT_INJOIGNABLE') || define('STATUT_COMMANDE_CLIENT_INJOIGNABLE', 'client_injoignable');
 defined('STATUT_COMMANDE_NUMERO_INCORRECT') || define('STATUT_COMMANDE_NUMERO_INCORRECT', 'numero_incorrect');
+// Statuts de suivi du client (joindre le client, prendre sa disponibilité) :
+// ils portent un motif, et le report une nouvelle date de livraison.
+defined('STATUTS_COMMANDE_SUIVI_CLIENT') || define('STATUTS_COMMANDE_SUIVI_CLIENT', [STATUT_COMMANDE_REPORTEE, STATUT_COMMANDE_CLIENT_INJOIGNABLE, STATUT_COMMANDE_NUMERO_INCORRECT]);
 // Statuts où la commande est confirmée : la commission du commercial lui est versée
 // (une seule fois), quel que soit le chemin (Valider, feuille de statut, préparation,
 // livreur, livraison) — voir CommandeObserver et Commande::crediterCommissionCommercialSiEligible().
