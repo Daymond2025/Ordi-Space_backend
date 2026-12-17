@@ -21,7 +21,7 @@ class Commande extends Model
     }
 
     protected $fillable = [
-        'client_id', 'commercial_id', 'coordinateur_id', 'canal_vente_id',
+        'client_id', 'commercial_id', 'coordinateur_id', 'cree_par_id', 'canal_vente_id',
         'statut_commande', 'montant_total', 'montant_remise', 'frais_livraison', 'bonus_offerts', 'notes', 'privilege_id', 'date_commande',
         'date_validation', 'parrain_id', 'parrainage_recompense_versee', 'livraison_gratuite_appliquee',
         'commissions_fournisseurs_versees', 'commission_commercial', 'date_transmission',
@@ -122,6 +122,12 @@ class Commande extends Model
     public function messages(): HasMany
     {
         return $this->hasMany(Message::class, 'commande_id');
+    }
+
+    /** Qui a saisi la commande (un coordinateur qui vend reste identifié ainsi). */
+    public function creePar(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'cree_par_id');
     }
 
     public function estValidee(): bool

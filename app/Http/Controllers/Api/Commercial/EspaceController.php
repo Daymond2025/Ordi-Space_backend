@@ -181,35 +181,53 @@ class EspaceController extends Controller
             ->orderByDesc('derniere_activite')
             ->get();
 
-        if ($stats->isEmpty()) {
+        // Produits assignés par le Coordinateur/l'Admin : une carte chacun,
+        // même sans commande encore, pour commander directement depuis
+        // l'accueil (l'assignation compte comme sa dernière activité).
+        $assignes = DB::table('commercial_produit')
+            ->where('commercial_id', $commercialId)
+            ->pluck('created_at', 'produit_id');
+
+        $idsProduits = $stats->pluck('produit_id')->merge($assignes->keys())->unique();
+
+        if ($idsProduits->isEmpty()) {
             return $this->success([]);
         }
 
-        $produits = Produit::whereIn('id', $stats->pluck('produit_id'))->with('images')->get()->keyBy('id');
+        // Produits publiés uniquement pour les cartes sans commande (un
+        // produit retiré/en attente n'a rien à vendre) ; ceux déjà commandés
+        // restent affichés tant qu'ils existent, comme avant.
+        $produits = Produit::whereIn('id', $idsProduits)->with('images')->get()->keyBy('id');
+        $statsParProduit = $stats->keyBy('produit_id');
 
-        $resultats = $stats
-            ->map(function ($ligne) use ($produits) {
-                $produit = $produits->get($ligne->produit_id);
-                if (! $produit) {
+        $resultats = $idsProduits
+            ->map(function ($produitId) use ($produits, $statsParProduit, $assignes) {
+                $produit = $produits->get($produitId);
+                $ligne = $statsParProduit->get($produitId);
+                if (! $produit || (! $ligne && $produit->statut_produit !== STATUT_PRODUIT_VALIDE)) {
                     return null;
                 }
 
-                $enCours = (int) $ligne->recues - (int) $ligne->livrees - (int) $ligne->annulees;
+                $recues = (int) ($ligne->recues ?? 0);
+                $livrees = (int) ($ligne->livrees ?? 0);
+                $annulees = (int) ($ligne->annulees ?? 0);
 
                 return [
                     'produit_id' => $produit->id,
                     'nom_produit' => $produit->nom_produit,
                     'photo' => $produit->images->first()?->url_image,
+                    'assigne' => $assignes->has($produitId),
                     'statistiques' => [
-                        'recues' => (int) $ligne->recues,
-                        'livrees' => (int) $ligne->livrees,
-                        'annulees' => (int) $ligne->annulees,
-                        'en_cours' => $enCours,
+                        'recues' => $recues,
+                        'livrees' => $livrees,
+                        'annulees' => $annulees,
+                        'en_cours' => $recues - $livrees - $annulees,
                     ],
-                    'derniere_activite' => $ligne->derniere_activite,
+                    'derniere_activite' => $ligne->derniere_activite ?? $assignes->get($produitId),
                 ];
             })
             ->filter()
+            ->sortByDesc(fn (array $carte) => (string) $carte['derniere_activite'])
             ->values();
 
         return $this->success($resultats);

@@ -3,7 +3,6 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -43,18 +42,6 @@ class Commercial extends Model
         return $this->belongsToMany(Produit::class, 'commercial_produit', 'commercial_id', 'produit_id', 'user_id', 'id')
             ->withPivot('assigne_par')
             ->withTimestamps();
-    }
-
-    /**
-     * Restreint une requête Produit à ce que le commercial peut vendre :
-     * aucun produit assigné = tout le catalogue ; au moins un = uniquement
-     * ses produits assignés.
-     */
-    public static function restreindreAuxProduitsAutorises(Builder $query, int $commercialId): Builder
-    {
-        $assignes = static::idsProduitsAssignes($commercialId);
-
-        return $assignes === [] ? $query : $query->whereIn('produits.id', $assignes);
     }
 
     /** @return list<int> */

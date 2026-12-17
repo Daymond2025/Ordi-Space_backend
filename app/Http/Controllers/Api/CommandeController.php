@@ -7,7 +7,6 @@ use App\Http\Requests\Commande\StoreCommandeRequest;
 use App\Models\Adresse;
 use App\Models\Client;
 use App\Models\Commande;
-use App\Models\Commercial;
 use App\Models\FraisLivraisonProduit;
 use App\Models\Garantie;
 use App\Models\JournalAudit;
@@ -246,25 +245,12 @@ class CommandeController extends Controller
             $lignesAPersister = [];
             $necessiteLivraison = false;
 
-            $produitsAutorises = null;
-            if ($request->user()->type_utilisateur === ROLE_COMMERCIAL) {
-                $assignes = Commercial::idsProduitsAssignes($request->user()->id);
-                $produitsAutorises = $assignes === [] ? null : $assignes;
-            }
-
             foreach ($request->input('lignes') as $ligne) {
                 $produit = $produits->get($ligne['produit_id']);
 
                 if (! $produit) {
                     throw ValidationException::withMessages([
                         'lignes' => ["Le produit #{$ligne['produit_id']} n'est pas disponible à la vente."],
-                    ]);
-                }
-
-                // Commercial avec des produits assignés : il ne vend que ceux-là.
-                if ($produitsAutorises !== null && ! in_array($produit->id, $produitsAutorises, true)) {
-                    throw ValidationException::withMessages([
-                        'lignes' => ["Le produit « {$produit->nom_produit} » ne vous est pas assigné."],
                     ]);
                 }
 
@@ -341,11 +327,11 @@ class CommandeController extends Controller
 
             $livraisonGratuite = $this->estDeuxiemeCommandeEligible($clientId);
 
-            // Frais saisis à la main par un Admin ou un Commercial (écran
-            // "Nouvelle commande" : le commercial peut corriger les frais
-            // proposés). Sinon, toujours le calcul automatique (barème
-            // FraisLivraisonProduit), y compris quand ce champ est absent.
-            $peutFixerFrais = in_array($request->user()->type_utilisateur, [ROLE_ADMINISTRATEUR, ROLE_COMMERCIAL], true);
+            // Frais saisis à la main par un Admin, un Commercial ou un
+            // Coordinateur qui vend (écran "Nouvelle commande" : les frais
+            // proposés restent corrigeables). Sinon, toujours le calcul
+            // automatique (barème FraisLivraisonProduit).
+            $peutFixerFrais = in_array($request->user()->type_utilisateur, [ROLE_ADMINISTRATEUR, ROLE_COMMERCIAL, ROLE_COORDINATEUR], true);
             if ($peutFixerFrais && $necessiteLivraison && $request->filled('frais_livraison')) {
                 $fraisLivraison = (float) $request->input('frais_livraison');
             } else {
@@ -364,6 +350,7 @@ class CommandeController extends Controller
             $commande = Commande::create([
                 'client_id' => $clientId,
                 'commercial_id' => $this->resoudreCommercial($request->user()),
+                'cree_par_id' => $request->user()->id,
                 'canal_vente_id' => $this->resoudreCanalVente($request),
                 'privilege_id' => $privilege?->id,
                 'parrain_id' => $this->resoudreParrain($request->input('code_parrainage'), $clientId),

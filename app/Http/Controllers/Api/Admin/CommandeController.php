@@ -49,7 +49,7 @@ class CommandeController extends Controller
 
         $terme = trim($data['q'] ?? '');
 
-        $commandes = Commande::with(['client.user', 'lignes.produit.images', 'commercial.user:id,nom,prenom', 'canalVente', 'venteBoutique.livreur:id,nom,prenom', 'livraison.livreur.user:id,nom,prenom', 'paiement', 'acompte'])
+        $commandes = Commande::with(['client.user', 'lignes.produit.images', 'commercial.user:id,nom,prenom', 'creePar:id,nom,prenom,type_utilisateur', 'canalVente', 'venteBoutique.livreur:id,nom,prenom', 'livraison.livreur.user:id,nom,prenom', 'paiement', 'acompte'])
             ->when($data['statut'] ?? null, fn ($q, $statut) => $q->where('statut_commande', $statut))
             ->when(($data['origine'] ?? null) === 'boutique', fn ($q) => $q->whereHas('venteBoutique'))
             ->when(($data['origine'] ?? null) === 'directe', fn ($q) => $q->whereDoesntHave('venteBoutique'))
@@ -84,6 +84,10 @@ class CommandeController extends Controller
                     'nombre_lignes' => $commande->lignes->count(),
                     'commercial' => $commande->commercial?->user
                         ? trim(($commande->commercial->user->prenom ?? '').' '.($commande->commercial->user->nom ?? ''))
+                        : null,
+                    // Vendue par un coordinateur (ou un admin) depuis son application.
+                    'vendue_par' => in_array($commande->creePar?->type_utilisateur, [ROLE_COORDINATEUR, ROLE_ADMINISTRATEUR], true)
+                        ? ['nom' => trim(($commande->creePar->prenom ?? '').' '.$commande->creePar->nom), 'role' => $commande->creePar->type_utilisateur]
                         : null,
                     'montant_total' => (float) $commande->montant_total,
                     'total_a_payer' => $commande->montantNet(),
@@ -196,6 +200,7 @@ class CommandeController extends Controller
             'client.user',
             'commercial.user',
             'coordinateur.user',
+            'creePar:id,nom,prenom,telephone,type_utilisateur',
             'canalVente',
             'lignes.produit.images',
             'lignes.produit.categorie',

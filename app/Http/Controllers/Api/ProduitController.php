@@ -7,7 +7,6 @@ use App\Http\Requests\Produit\StoreProduitRequest;
 use App\Http\Requests\Produit\ValiderProduitRequest;
 use App\Models\AchatExterne;
 use App\Models\Commande;
-use App\Models\Commercial;
 use App\Models\FraisLivraisonProduit;
 use App\Models\ImageProduit;
 use App\Models\Localite;
@@ -56,11 +55,6 @@ class ProduitController extends Controller
             $this->filtrerCatalogueCoordinateur($query, $request);
         } elseif (! in_array($user?->type_utilisateur, [ROLE_ADMINISTRATEUR], true)) {
             $query->where('statut_produit', STATUT_PRODUIT_VALIDE);
-
-            // Commercial avec des produits assignés : catalogue limité à ceux-là.
-            if ($user?->type_utilisateur === ROLE_COMMERCIAL) {
-                Commercial::restreindreAuxProduitsAutorises($query, $user->id);
-            }
         }
 
         if ($request->filled('categorie_id')) {

@@ -302,9 +302,8 @@ class CommercialController extends Controller
 
     /**
      * Produits assignés au commercial (fiche commercial, Coordinateur et
-     * Admin). `restreint` : vrai dès qu'au moins un produit est assigné — le
-     * commercial ne voit et ne vend alors plus que ceux-là ; faux = il voit
-     * tout le catalogue.
+     * Admin). Ils s'affichent en cartes sur son accueil pour qu'il commande
+     * directement dessus ; il garde tout le catalogue.
      */
     public function produits(Request $request, Commercial $commercial): JsonResponse
     {
@@ -320,7 +319,6 @@ class CommercialController extends Controller
             ->keyBy('id');
 
         return $this->success([
-            'restreint' => $produits->isNotEmpty(),
             'produits' => $produits->map(function (Produit $produit) use ($acteurs) {
                 $acteur = $acteurs->get($produit->pivot->assigne_par);
                 $nomFournisseur = trim(($produit->fournisseur?->user?->prenom ?? '').' '.($produit->fournisseur?->user?->nom ?? ''));
