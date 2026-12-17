@@ -122,7 +122,8 @@ Route::prefix('v1')->group(function () {
     // Même précaution d'ordre que activite-recente ci-dessus.
     Route::get('produits/statistiques', [ProduitController::class, 'statistiques'])
         ->middleware(['auth:sanctum', 'permission:'.PERMISSION_PRODUITS_CONSULTER]);
-    Route::get('produits/{produit}', [ProduitController::class, 'show']);
+    // withTrashed : la fiche d'un produit retiré reste lisible depuis l'historique (filtré dans show()).
+    Route::get('produits/{produit}', [ProduitController::class, 'show'])->withTrashed();
     // "Copier les infos / télécharger les images" (fiche produit, app
     // Commercial — voir EcranDetailProduit.tsx) : la photo est déjà publique
     // via /storage/**, mais ce chemin-là n'est jamais passé par le Kernel
@@ -344,9 +345,9 @@ Route::prefix('v1')->group(function () {
 
             // Discussion produit façon WhatsApp — Espace Coordinateur (Phase 2).
             Route::middleware('permission:'.PERMISSION_MESSAGES_PRODUIT_GERER)->group(function () {
-                Route::get('produits/{produit}/messages', [MessageController::class, 'indexProduit']);
+                Route::get('produits/{produit}/messages', [MessageController::class, 'indexProduit'])->withTrashed();
                 Route::post('produits/{produit}/messages', [MessageController::class, 'storeProduit']);
-                Route::get('produits/{produit}/conversation', [MessageController::class, 'conversationProduit']);
+                Route::get('produits/{produit}/conversation', [MessageController::class, 'conversationProduit'])->withTrashed();
                 Route::post('produits/{produit}/negociation-prix', [MessageController::class, 'demarrerNegociationPrix']);
                 Route::get('produits/{produit}/negociation-prix', [MessageController::class, 'negociationPrix']);
                 Route::post('produits/{produit}/negociation-prix/messages', [MessageController::class, 'repondreNegociationPrix']);

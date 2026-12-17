@@ -364,6 +364,12 @@ class ProduitController extends Controller
             abort(404);
         }
 
+        // Retiré de la plateforme : plus jamais visible des clients/invités —
+        // seuls les acteurs internes le relisent depuis l'historique.
+        if ($produit->trashed() && ! ($peutVoirNonValide || $user?->type_utilisateur === ROLE_COMMERCIAL)) {
+            abort(404);
+        }
+
         // Le téléphone du fournisseur n'est chargé (et donc exposé) que pour le
         // coordinateur/admin (bouton "Appeler" de la discussion produit) —
         // jamais pour les clients/invités qui consomment cette même route
@@ -495,10 +501,20 @@ class ProduitController extends Controller
     {
         $this->authorize('delete', $produit);
 
-        if ($produit->lignesCommande()->exists()) {
-            throw ValidationException::withMessages([
-                'produit' => ['Ce produit a déjà été commandé et ne peut plus être supprimé.'],
-            ]);
+        // Déjà commandé : impossible d'effacer la ligne (commandes, commissions,
+        // garanties y renvoient) — le produit est retiré de la plateforme
+        // (soft delete) : invisible de tous les catalogues et listes, mais
+        // l'historique des commandes garde son nom et ses photos.
+        if ($produit->lignesCommande()->exists() || DB::table('lignes_commande_partenaire')->where('produit_id', $produit->id)->exists()) {
+            DB::transaction(function () use ($produit) {
+                DB::table('lignes_panier')->where('produit_id', $produit->id)->delete();
+                DB::table('commercial_produit')->where('produit_id', $produit->id)->delete();
+                DB::table('offres_partenaire')->where('produit_id', $produit->id)->update(['actif' => false]);
+                $produit->forceFill(['est_booste' => false])->save();
+                $produit->delete();
+            });
+
+            return $this->success(['message' => 'Produit retiré de la plateforme.', 'retire' => true]);
         }
 
         DB::transaction(function () use ($produit) {
@@ -506,10 +522,10 @@ class ProduitController extends Controller
                 Storage::disk(IMAGE_PRODUIT_DISQUE)->delete($image->cheminStockage());
             }
 
-            $produit->delete();
+            $produit->forceDelete();
         });
 
-        return $this->success(['message' => 'Produit supprimé.']);
+        return $this->success(['message' => 'Produit supprimé.', 'retire' => false]);
     }
 
     /**

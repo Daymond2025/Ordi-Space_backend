@@ -115,15 +115,38 @@ class ProduitValidationTest extends TestCase
         $this->assertNull(\App\Models\Produit::find($produit->id));
     }
 
-    public function test_le_coordinateur_ne_peut_pas_supprimer_un_produit_deja_commande(): void
+    /**
+     * Produit déjà commandé : il n'est plus refusé mais retiré de la
+     * plateforme — invisible de tous les catalogues, l'historique des
+     * commandes garde son nom.
+     */
+    public function test_un_produit_deja_commande_est_retire_de_la_plateforme(): void
     {
         $coordinateur = $this->creerCoordinateur();
         $client = $this->creerClient();
-        $produit = $this->creerProduitPhysique();
+        $produit = $this->creerProduitPhysique(['nom_produit' => 'HP Retiré']);
         $ligne = $this->creerAchatLivre($client, $produit);
 
-        $this->actingAs($coordinateur)->deleteJson("/api/v1/produits/{$produit->id}")->assertUnprocessable();
-        $this->assertNotNull(\App\Models\Produit::find($produit->id));
+        $this->actingAs($coordinateur)->deleteJson("/api/v1/produits/{$produit->id}")
+            ->assertOk()->assertJsonPath('data.retire', true);
+
+        $this->assertNull(\App\Models\Produit::find($produit->id));
+        $this->assertSoftDeleted('produits', ['id' => $produit->id]);
+
+        // Plus dans aucun catalogue (coordinateur « tous », client).
+        $this->app['auth']->forgetGuards();
+        $ids = collect($this->actingAs($coordinateur)->getJson('/api/v1/produits?statut=tous&per_page=200')->json('data.data'))->pluck('id');
+        $this->assertFalse($ids->contains($produit->id));
+        $this->app['auth']->forgetGuards();
+        $ids = collect($this->actingAs($client)->getJson('/api/v1/produits?per_page=200')->json('data.data'))->pluck('id');
+        $this->assertFalse($ids->contains($produit->id));
+        $this->app['auth']->forgetGuards();
+        $this->actingAs($client)->getJson("/api/v1/produits/{$produit->id}")->assertNotFound();
+
+        // L'historique garde le produit (nom) et la fiche reste lisible en interne.
+        $this->assertSame('HP Retiré', $ligne->fresh()->produit?->nom_produit);
+        $this->app['auth']->forgetGuards();
+        $this->actingAs($coordinateur)->getJson("/api/v1/produits/{$produit->id}")->assertOk();
     }
 
     /**
@@ -149,14 +172,14 @@ class ProduitValidationTest extends TestCase
         $this->assertNotNull(\App\Models\Produit::find($produit->id));
     }
 
-    public function test_un_fournisseur_ne_peut_pas_supprimer_son_produit_deja_commande(): void
+    public function test_un_fournisseur_retire_son_produit_deja_commande(): void
     {
         $produit = $this->creerProduitPhysique();
         $proprietaire = \App\Models\User::findOrFail($produit->fournisseur_id);
         $client = $this->creerClient();
         $this->creerAchatLivre($client, $produit);
 
-        $this->actingAs($proprietaire)->deleteJson("/api/v1/produits/{$produit->id}")->assertUnprocessable();
-        $this->assertNotNull(\App\Models\Produit::find($produit->id));
+        $this->actingAs($proprietaire)->deleteJson("/api/v1/produits/{$produit->id}")->assertOk();
+        $this->assertSoftDeleted('produits', ['id' => $produit->id]);
     }
 }

@@ -24,6 +24,6 @@ class ConsultationProduit extends Model
 
     public function produit(): BelongsTo
     {
-        return $this->belongsTo(Produit::class, 'produit_id');
+        return $this->belongsTo(Produit::class, 'produit_id')->withTrashed();
     }
 }

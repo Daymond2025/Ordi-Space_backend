@@ -20,7 +20,7 @@ class FraisLivraisonProduit extends Model
 
     public function produit(): BelongsTo
     {
-        return $this->belongsTo(Produit::class, 'produit_id');
+        return $this->belongsTo(Produit::class, 'produit_id')->withTrashed();
     }
 
     public function localite(): BelongsTo

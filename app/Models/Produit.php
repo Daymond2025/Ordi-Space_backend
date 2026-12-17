@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Services\CaracteristiquesProduit;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -12,6 +13,10 @@ use Illuminate\Support\Facades\Storage;
 
 class Produit extends Model
 {
+    // Produit déjà commandé « supprimé » : retiré de la plateforme (invisible partout),
+    // l'historique des commandes le retrouve via les relations withTrashed().
+    use SoftDeletes;
+
     protected $table = 'produits';
 
     /**
