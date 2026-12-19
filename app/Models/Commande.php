@@ -171,6 +171,56 @@ class Commande extends Model
     }
 
     /**
+     * App Commercial — le commercial corrige sa commande (nom, numéro, lieu,
+     * date de livraison) tant qu'aucun livreur ne l'a prise en charge :
+     * jamais en livraison, livrée ou annulée, ni une fois un livreur assigné.
+     * Valable aussi après validation ou un suivi client (report, client
+     * injoignable…) : c'est justement là qu'il faut corriger un numéro.
+     */
+    public function estModifiableParCommercial(User $user): bool
+    {
+        if ($user->type_utilisateur !== ROLE_COMMERCIAL || $this->commercial_id !== $user->id) {
+            return false;
+        }
+
+        if (in_array($this->statut_commande, [STATUT_COMMANDE_EN_LIVRAISON, STATUT_COMMANDE_LIVREE, STATUT_COMMANDE_ANNULEE], true)) {
+            return false;
+        }
+
+        return $this->livraison?->livreur_id === null;
+    }
+
+    /**
+     * App Commercial — suppression définitive, seulement tant que personne
+     * n'a encore touché au statut : toujours « en attente », jamais validée,
+     * et aucun changement de statut au journal (tous les chemins —
+     * coordinateur, admin, commercial lui-même — y écrivent
+     * ACTION_COMMANDE_STATUT_MODIFIE, même un aller-retour vers « en attente »).
+     */
+    public function estSupprimableParCommercial(User $user): bool
+    {
+        if ($user->type_utilisateur !== ROLE_COMMERCIAL || $this->commercial_id !== $user->id) {
+            return false;
+        }
+
+        if ($this->statut_commande !== STATUT_COMMANDE_EN_ATTENTE || $this->coordinateur_id !== null || $this->livraison?->livreur_id !== null) {
+            return false;
+        }
+
+        return ! JournalAudit::where('commande_id', $this->id)
+            ->where('action', ACTION_COMMANDE_STATUT_MODIFIE)
+            ->exists();
+    }
+
+    /** Commande programmée pas encore montrée à la coordination (voir CommandeTransmiseScope). */
+    public function estEnAttenteDeTransmission(): bool
+    {
+        return $this->coordination_notifiee_le === null
+            && $this->date_transmission !== null
+            && $this->date_transmission->isFuture();
+    }
+
+    /**
      * "Carte invitation" : le parrain est crédité sur son portefeuille dès
      * que la commande de son filleul — portant sur un produit à livraison
      * physique (un ordinateur, publié par un fournisseur ou directement par

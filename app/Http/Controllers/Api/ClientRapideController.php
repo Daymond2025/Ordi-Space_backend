@@ -80,17 +80,7 @@ class ClientRapideController extends Controller
             'precision' => ['nullable', 'string', 'max:255'],
         ]);
 
-        $localite = Localite::findOrFail($data['localite_id']);
-        $ville = $localite->type === TYPE_LOCALITE_COMMUNE_ABIDJAN ? 'Abidjan' : $localite->nom;
-
-        $adresse = Adresse::create([
-            'client_id' => $client,
-            'ville' => $ville,
-            'rue' => $localite->nom,
-            'precision_lieu' => ($data['precision'] ?? null) ?: null,
-            'pays' => "Côte d'Ivoire",
-            'localite_id' => $localite->id,
-        ]);
+        $adresse = Adresse::creerPourLocalite($client, Localite::findOrFail($data['localite_id']), $data['precision'] ?? null);
 
         return $this->success($adresse, status: 201);
     }

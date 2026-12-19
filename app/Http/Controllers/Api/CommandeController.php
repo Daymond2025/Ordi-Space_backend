@@ -116,7 +116,25 @@ class CommandeController extends Controller
         // champs que l'instantané figé du message "commande_creee", mais
         // recalculés à la demande pour refléter l'état courant — voir
         // Commande::versApercu().
-        return $this->success($commande, meta: $estStaffOuFournisseur ? ['apercu' => $commande->versApercu()] : []);
+        $meta = $estStaffOuFournisseur ? ['apercu' => $commande->versApercu()] : [];
+
+        // App Commercial : boutons « Modifier » / « Supprimer » de l'écran détail,
+        // plus la localité et la précision actuelles pour préremplir la correction.
+        if ($request->user()->type_utilisateur === ROLE_COMMERCIAL) {
+            $adresse = $commande->livraison?->adresse;
+            $meta['actions'] = [
+                'modifiable' => $commande->estModifiableParCommercial($request->user()),
+                'supprimable' => $commande->estSupprimableParCommercial($request->user()),
+            ];
+            $meta['livraison'] = $commande->livraison ? [
+                'localite_id' => $adresse?->localite_id,
+                'precision' => $adresse?->precision_lieu,
+                'date_livraison_prevue' => $commande->livraison->date_livraison_prevue,
+                'frais_livraison' => (float) $commande->frais_livraison,
+            ] : null;
+        }
+
+        return $this->success($commande, meta: $meta);
     }
 
     /**

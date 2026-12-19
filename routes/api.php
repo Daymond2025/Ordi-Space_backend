@@ -28,6 +28,7 @@ use App\Http\Controllers\Api\CategorieController;
 use App\Http\Controllers\Api\ClientRapideController;
 use App\Http\Controllers\Api\CommandeController;
 use App\Http\Controllers\Api\CommandePartenaireClientController;
+use App\Http\Controllers\Api\Commercial\CommandeController as CommercialCommandeController;
 use App\Http\Controllers\Api\Commercial\EspaceController as CommercialEspaceController;
 use App\Http\Controllers\Api\CommercialController;
 use App\Http\Controllers\Api\Coordinateur\EspaceController as CoordinateurEspaceController;
@@ -641,6 +642,13 @@ Route::prefix('v1')->group(function () {
                 ->middleware('permission:'.PERMISSION_STATISTIQUES_PERIMETRE);
             Route::post('espace/retraits/{retrait}/annuler', [CommercialEspaceController::class, 'annulerRetrait'])
                 ->middleware('permission:'.PERMISSION_STATISTIQUES_PERIMETRE);
+            // Correction (nom, numéro, lieu, date de livraison) tant qu'aucun livreur
+            // n'a la commande, suppression tant que son statut n'a jamais changé —
+            // seulement ses propres commandes (voir Commercial\CommandeController).
+            Route::patch('commandes/{commande}', [CommercialCommandeController::class, 'modifier'])
+                ->middleware('permission:'.PERMISSION_COMMANDES_CREER);
+            Route::delete('commandes/{commande}', [CommercialCommandeController::class, 'supprimer'])
+                ->middleware('permission:'.PERMISSION_COMMANDES_CREER);
         });
 
         // Assistance : FAQ + audio (contenu publié par l'Administrateur).

@@ -222,6 +222,10 @@ defined('ACTION_PANIER_AJOUT') || define('ACTION_PANIER_AJOUT', 'panier_ajout');
 defined('ACTION_TUTORIEL_VU') || define('ACTION_TUTORIEL_VU', 'tutoriel_vu');
 defined('ACTION_ACOMPTE_CONFIRMATION_PAYE') || define('ACTION_ACOMPTE_CONFIRMATION_PAYE', 'acompte_confirmation_paye');
 defined('ACTION_COMMANDE_STATUT_MODIFIE') || define('ACTION_COMMANDE_STATUT_MODIFIE', 'commande_statut_modifie');
+// App Commercial : correction (nom, numéro, lieu, date de livraison) ou
+// suppression d'une commande pas encore traitée par son commercial.
+defined('ACTION_COMMANDE_MODIFIEE') || define('ACTION_COMMANDE_MODIFIEE', 'commande_modifiee');
+defined('ACTION_COMMANDE_SUPPRIMEE') || define('ACTION_COMMANDE_SUPPRIMEE', 'commande_supprimee');
 // Gestion de l'équipe commerciale par le coordinateur (écran Agent).
 defined('ACTION_COMMERCIAL_CREE') || define('ACTION_COMMERCIAL_CREE', 'commercial_cree');
 // Import d'une liste de clients (fichier CSV) par l'Admin de l'espace Clients.
