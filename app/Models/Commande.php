@@ -443,6 +443,10 @@ class Commande extends Model
     public function enregistrerSuiviClient(string $cible, ?string $motif, ?\Illuminate\Support\Carbon $dateReport, ?int $acteurId): void
     {
         $estSuivi = in_array($cible, STATUTS_COMMANDE_SUIVI_CLIENT, true);
+        // « Client joint » : la commande sort du suivi (injoignable, numéro
+        // incorrect, report) et revient en attente — le commercial doit le savoir.
+        $clientJoint = $cible === STATUT_COMMANDE_EN_ATTENTE
+            && in_array($this->statut_commande, STATUTS_COMMANDE_SUIVI_CLIENT, true);
         $motif = $motif !== null && trim($motif) !== '' ? trim($motif) : null;
         $dateReport = $cible === STATUT_COMMANDE_REPORTEE ? $dateReport : null;
 
@@ -453,6 +457,19 @@ class Commande extends Model
 
         if ($dateReport && $this->livraison) {
             $this->livraison->update(['date_livraison_prevue' => $dateReport]);
+        }
+
+        if ($clientJoint) {
+            // Publié dans la discussion : MessageObserver notifie le commercial.
+            Message::create([
+                'commande_id' => $this->id,
+                'auteur_id' => $acteurId,
+                'type' => TYPE_MESSAGE_TEXTE,
+                'contenu' => 'Client joint : la commande revient en attente de traitement.'.($motif ? " Commentaire : {$motif}" : ''),
+                'date_envoi' => now(),
+            ]);
+
+            return;
         }
 
         if (! $estSuivi) {

@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Commande;
 use App\Models\Message;
+use App\Models\NotificationOrdispace;
 use App\Models\User;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -122,5 +123,37 @@ class SuiviClientCommandeTest extends TestCase
 
         $this->getJson("/api/v1/admin/commandes/{$commande->id}")->assertOk()
             ->assertJsonPath('data.motif_statut', 'Numéro attribué à une autre personne');
+    }
+
+    /** « Notifier le commercial » (détail commande Admin) : chaque résultat d'appel arrive chez le commercial. */
+    public function test_l_admin_notifie_le_commercial_a_chaque_resultat_d_appel(): void
+    {
+        $admin = $this->creerAdmin();
+        $commercial = $this->creerCommercial();
+        $commande = $this->commandeDe($commercial);
+        $notifications = fn () => NotificationOrdispace::where('user_id', $commercial->id)
+            ->where('lien', "/commande/{$commande->id}")->pluck('contenu')->implode(' | ');
+
+        $this->en($admin)->patchJson("/api/v1/admin/commandes/{$commande->id}/statut", [
+            'statut_commande' => STATUT_COMMANDE_CLIENT_INJOIGNABLE,
+            'motif' => 'Répondeur trois fois',
+        ])->assertOk();
+        $this->assertStringContainsString('Répondeur trois fois', $notifications());
+
+        $this->patchJson("/api/v1/admin/commandes/{$commande->id}/statut", [
+            'statut_commande' => STATUT_COMMANDE_REPORTEE,
+            'motif' => 'En déplacement',
+            'date_report' => now()->addDays(2)->toDateTimeString(),
+        ])->assertOk();
+        $this->assertStringContainsString('est reportée', $notifications());
+
+        // Client joint : le commercial est prévenu aussi, avec le commentaire.
+        $this->patchJson("/api/v1/admin/commandes/{$commande->id}/statut", [
+            'statut_commande' => STATUT_COMMANDE_EN_ATTENTE,
+            'motif' => 'Livraison confirmée pour demain',
+        ])->assertOk();
+        $this->assertSame(STATUT_COMMANDE_EN_ATTENTE, $commande->refresh()->statut_commande);
+        $this->assertStringContainsString('Client joint', $notifications());
+        $this->assertStringContainsString('Livraison confirmée pour demain', $notifications());
     }
 }
