@@ -8,6 +8,7 @@ use App\Models\Client;
 use App\Models\Localite;
 use App\Models\User;
 use App\Services\ExtractionClientService;
+use App\Services\Whatsapp\WhatsappBienvenueClient;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -22,7 +23,7 @@ use Illuminate\Http\Request;
  */
 class ClientRapideController extends Controller
 {
-    public function store(Request $request): JsonResponse
+    public function store(Request $request, WhatsappBienvenueClient $bienvenue): JsonResponse
     {
         $data = $request->validate([
             'nom' => ['required', 'string', 'max:100'],
@@ -43,6 +44,10 @@ class ClientRapideController extends Controller
         }
 
         $user = Client::creerCompteMinimal($data['nom'], $data['prenom'] ?? null, $telephone);
+
+        // Nouveau client d'un admin, commercial ou coordinateur : lien de l'app
+        // client envoyé par WhatsApp, sans action de leur part.
+        $bienvenue->programmer($user);
 
         return $this->success($user->load('client'), status: 201);
     }

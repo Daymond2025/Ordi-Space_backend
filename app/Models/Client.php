@@ -20,7 +20,7 @@ class Client extends Model
 
     protected function casts(): array
     {
-        return ['date_inscription' => 'date', 'solde_portefeuille' => 'decimal:2'];
+        return ['date_inscription' => 'date', 'solde_portefeuille' => 'decimal:2', 'bienvenue_whatsapp_envoye_le' => 'datetime'];
     }
 
     public function user(): BelongsTo

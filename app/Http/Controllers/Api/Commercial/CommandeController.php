@@ -14,6 +14,7 @@ use App\Models\Produit;
 use App\Models\User;
 use App\Models\UtilisationPrivilege;
 use App\Services\NotificationService as N;
+use App\Services\Whatsapp\WhatsappBienvenueClient;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -79,8 +80,11 @@ class CommandeController extends Controller
 
             if (isset($data['telephone']) && normaliser_telephone($data['telephone']) !== $clientUser?->telephone) {
                 $telephone = normaliser_telephone($data['telephone']);
-                $cible = User::where('telephone', $telephone)->where('type_utilisateur', ROLE_CLIENT)->first()
-                    ?? Client::creerCompteMinimal(trim($data['nom'] ?? $clientUser?->nom ?? 'Client'), null, $telephone);
+                $cible = User::where('telephone', $telephone)->where('type_utilisateur', ROLE_CLIENT)->first();
+                if (! $cible) {
+                    $cible = Client::creerCompteMinimal(trim($data['nom'] ?? $clientUser?->nom ?? 'Client'), null, $telephone);
+                    app(WhatsappBienvenueClient::class)->programmer($cible);
+                }
 
                 $commande->client_id = $cible->id;
                 UtilisationPrivilege::where('commande_id', $commande->id)->update(['client_id' => $cible->id]);

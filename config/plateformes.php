@@ -8,7 +8,8 @@
  * les applications internes (Coordinateur, Administration) sont exclues.
  */
 return [
-    'client' => env('PLATEFORME_CLIENT_URL', 'https://ordispace.client.daymondboutique.com'),
+    // Aussi le lien envoyé aux nouveaux clients par WhatsApp (WhatsappBienvenueClient).
+    'client' => env('PLATEFORME_CLIENT_URL', 'https://client.ordispaces.com'),
     'livreur' => env('PLATEFORME_LIVREUR_URL'),
     'fournisseur' => env('PLATEFORME_FOURNISSEUR_URL'),
     'commercial' => env('PLATEFORME_COMMERCIAL_URL'),

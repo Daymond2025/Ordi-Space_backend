@@ -49,6 +49,11 @@ return [
         'auth_token' => env('TWILIO_AUTH_TOKEN'),
         'whatsapp_from' => env('TWILIO_WHATSAPP_FROM'),
         'whatsapp_content_sid' => env('TWILIO_WHATSAPP_CONTENT_SID'),
+        // Message de bienvenue au nouveau client (lien de l'app client) — modèle
+        // approuvé par Meta, variables {{1}} = nom du client, {{2}} = lien. Sans
+        // lui, un texte libre est tenté (accepté par WhatsApp seulement si le
+        // client a écrit au numéro Ordi'Space dans les dernières 24 h).
+        'whatsapp_bienvenue_content_sid' => env('TWILIO_WHATSAPP_BIENVENUE_CONTENT_SID'),
     ],
 
     // Encaissement Mobile Money à la livraison (compte marchand OrdiSpace,

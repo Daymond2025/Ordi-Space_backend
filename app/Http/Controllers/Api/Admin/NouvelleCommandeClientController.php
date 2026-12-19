@@ -7,6 +7,7 @@ use App\Http\Controllers\Api\CommandeController;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Commande\StoreCommandeRequest;
 use App\Models\Commande;
+use App\Services\Whatsapp\WhatsappBienvenueClient;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -37,7 +38,7 @@ class NouvelleCommandeClientController extends Controller
         DB::beginTransaction();
 
         try {
-            $client = $clients->store($this->sousRequete($request, $request->only(['nom', 'prenom', 'telephone'])))->getData(true)['data'];
+            $client = $clients->store($this->sousRequete($request, $request->only(['nom', 'prenom', 'telephone'])), app(WhatsappBienvenueClient::class))->getData(true)['data'];
             $adresse = $clients->creerAdresse($this->sousRequete($request, ['localite_id' => $request->integer('localite_id')]), $client['id'])->getData(true)['data'];
 
             $requeteCommande = StoreCommandeRequest::createFrom($this->sousRequete($request, [

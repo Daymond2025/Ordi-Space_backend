@@ -20,6 +20,7 @@ use App\Models\User;
 use App\Models\UtilisationPrivilege;
 use App\Services\NotificationService;
 use App\Services\PushNotificationService;
+use App\Services\Whatsapp\WhatsappBienvenueClient;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -126,6 +127,10 @@ class CommandeController extends Controller
                 'modifiable' => $commande->estModifiableParCommercial($request->user()),
                 'supprimable' => $commande->estSupprimableParCommercial($request->user()),
             ];
+            // Bouton WhatsApp vers le client (WhatsApp du commercial) : lien de
+            // l'app client, numéro prérempli, à glisser dans le message.
+            $telephoneClient = $commande->client?->user?->telephone;
+            $meta['lien_app_client'] = $telephoneClient ? app(WhatsappBienvenueClient::class)->lienApp($telephoneClient) : null;
             $meta['livraison'] = $commande->livraison ? [
                 'localite_id' => $adresse?->localite_id,
                 'precision' => $adresse?->precision_lieu,
