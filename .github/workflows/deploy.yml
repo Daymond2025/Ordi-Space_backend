@@ -112,7 +112,98 @@ jobs:
         # FTP (cf. exclude ci-dessous, vendor/ n'y est plus listé).
         run: composer install --no-dev --optimize-autoloader --no-interaction --no-scripts
 
+      # Le serveur FTP d'Infomaniak refuse parfois la connexion depuis les
+      # machines GitHub (ETIMEDOUT sur le port 21, avant toute négociation) —
+      # panne passagère : le même déploiement passe à la relance. On réessaie
+      # donc automatiquement jusqu'à 3 fois ; l'action reprend là où elle
+      # s'était arrêtée grâce à son fichier d'état sur le serveur. Seul le
+      # dernier essai fait échouer le job (et bloque le deploy-hook).
       - name: Deploy files via FTP
+        id: ftp1
+        continue-on-error: true
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          server: ${{ secrets.FTP_HOST }}
+          username: ${{ secrets.FTP_USERNAME }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          protocol: ftps
+          port: 21
+          security: loose
+          timeout: 120000
+          local-dir: ./
+          server-dir: /sites/ordisapce.daymondboutique.com/
+          exclude: |
+            **/.git*
+            **/.git*/**
+            **/node_modules/**
+            **/tests/**
+            **/.github/**
+            .env
+            .env.*
+            storage/logs/**
+            !storage/logs/.gitignore
+            storage/framework/cache/**
+            !storage/framework/cache/.gitignore
+            !storage/framework/cache/data/.gitignore
+            storage/framework/sessions/**
+            !storage/framework/sessions/.gitignore
+            storage/framework/testing/**
+            !storage/framework/testing/.gitignore
+            storage/framework/views/**
+            !storage/framework/views/.gitignore
+            storage/app/public/**
+            !storage/app/public/.gitignore
+            public/storage/**
+
+      - name: Attente avant le 2e essai FTP
+        if: steps.ftp1.outcome == 'failure'
+        run: sleep 60
+
+      - name: Deploy files via FTP (2e essai)
+        id: ftp2
+        if: steps.ftp1.outcome == 'failure'
+        continue-on-error: true
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          server: ${{ secrets.FTP_HOST }}
+          username: ${{ secrets.FTP_USERNAME }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          protocol: ftps
+          port: 21
+          security: loose
+          timeout: 120000
+          local-dir: ./
+          server-dir: /sites/ordisapce.daymondboutique.com/
+          exclude: |
+            **/.git*
+            **/.git*/**
+            **/node_modules/**
+            **/tests/**
+            **/.github/**
+            .env
+            .env.*
+            storage/logs/**
+            !storage/logs/.gitignore
+            storage/framework/cache/**
+            !storage/framework/cache/.gitignore
+            !storage/framework/cache/data/.gitignore
+            storage/framework/sessions/**
+            !storage/framework/sessions/.gitignore
+            storage/framework/testing/**
+            !storage/framework/testing/.gitignore
+            storage/framework/views/**
+            !storage/framework/views/.gitignore
+            storage/app/public/**
+            !storage/app/public/.gitignore
+            public/storage/**
+
+      - name: Attente avant le 3e essai FTP
+        if: steps.ftp2.outcome == 'failure'
+        run: sleep 180
+
+      - name: Deploy files via FTP (3e essai)
+        id: ftp3
+        if: steps.ftp2.outcome == 'failure'
         uses: SamKirkland/FTP-Deploy-Action@v4.3.5
         with:
           server: ${{ secrets.FTP_HOST }}
