@@ -25,11 +25,12 @@ class FraisLivraisonTest extends TestCase
         $this->seed(DatabaseSeeder::class);
     }
 
-    public function test_get_localites_liste_les_33_lignes_seedees_et_filtre_par_type(): void
+    public function test_get_localites_liste_toutes_les_localites_seedees_et_filtre_par_type(): void
     {
         $reponse = $this->getJson('/api/v1/localites');
         $reponse->assertOk();
-        $this->assertCount(33, $reponse->json('data'));
+        // 13 communes d'Abidjan + les villes de l'intérieur du pays.
+        $this->assertCount(451, $reponse->json('data'));
 
         $communes = $this->getJson('/api/v1/localites?type='.TYPE_LOCALITE_COMMUNE_ABIDJAN);
         $communes->assertOk();
@@ -37,7 +38,8 @@ class FraisLivraisonTest extends TestCase
 
         $villes = $this->getJson('/api/v1/localites?type='.TYPE_LOCALITE_VILLE);
         $villes->assertOk();
-        $this->assertCount(20, $villes->json('data'));
+        $this->assertCount(438, $villes->json('data'));
+        $this->assertContains('Bouna', array_column($villes->json('data'), 'nom'));
     }
 
     public function test_ajouter_une_adresse_sans_localite_est_rejete_avec_est_cree(): void
