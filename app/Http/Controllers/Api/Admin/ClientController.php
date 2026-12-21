@@ -111,7 +111,9 @@ class ClientController extends Controller
         $statistiques = [
             'total' => $this->baseClientsQuery()->count(),
             'nouveaux_semaine' => $this->baseClientsQuery()->where('created_at', '>=', now()->subWeek())->count(),
-            'en_ligne' => $this->baseClientsQuery()->where('derniere_connexion', '>=', $rechercheEnLigne)->count()
+            'en_ligne' => $this->baseClientsQuery()->where('derniere_connexion', '>=', $rechercheEnLigne)->count(),
+            // Clients ayant au moins une commande non annulée.
+            'acheteurs' => Commande::where('statut_commande', '!=', STATUT_COMMANDE_ANNULEE)->distinct()->count('client_id'),
         ];
 
         return $this->success($clients, ['stats' => $statistiques]);
@@ -306,7 +308,8 @@ class ClientController extends Controller
             'commandes' => [
                 'total' => Commande::where('statut_commande', '!=', STATUT_COMMANDE_ANNULEE)->count(),
                 'chiffre_affaires' => (float) Commande::where('statut_commande', '!=', STATUT_COMMANDE_ANNULEE)
-                    ->selectRaw('COALESCE(SUM(montant_total - montant_remise), 0) as total')->value('total'),
+                    // Même définition que « Commandé » dans les Rapports : total à payer (remise déduite, livraison incluse).
+                    ->selectRaw('COALESCE(SUM(montant_total - montant_remise + COALESCE(frais_livraison, 0)), 0) as total')->value('total'),
                 'par_statut' => Commande::selectRaw('statut_commande, count(*) as total')->groupBy('statut_commande')->pluck('total', 'statut_commande'),
             ],
             'fidelite' => [

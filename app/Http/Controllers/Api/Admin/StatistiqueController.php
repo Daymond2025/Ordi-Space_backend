@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\Categorie;
 use App\Models\Commande;
+use App\Models\Commercial;
 use App\Models\DemandeRetrait;
 use App\Models\DemandeSav;
 use App\Models\Fournisseur;
@@ -61,7 +62,9 @@ class StatistiqueController extends Controller
                 'fournisseurs' => User::where('type_utilisateur', ROLE_FOURNISSEUR)->count(),
                 'livreurs' => User::where('type_utilisateur', ROLE_LIVREUR)->count(),
                 'coordinateurs' => User::where('type_utilisateur', ROLE_COORDINATEUR)->count(),
-                'commerciaux' => User::where('type_utilisateur', ROLE_COMMERCIAL)->count(),
+                // Commerciaux humains seulement (l'agent IA n'est pas un commercial de l'équipe).
+                'commerciaux' => User::where('type_utilisateur', ROLE_COMMERCIAL)
+                    ->whereIn('id', Commercial::where('type_commercial', TYPE_COMMERCIAL_HUMAIN)->select('user_id'))->count(),
                 'nouveaux_7j' => User::where('created_at', '>=', $septJoursGlissants)->count(),
             ],
             'commandes' => [

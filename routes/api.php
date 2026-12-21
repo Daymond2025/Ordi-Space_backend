@@ -17,6 +17,9 @@ use App\Http\Controllers\Api\Admin\PartenaireController as AdminPartenaireContro
 use App\Http\Controllers\Api\Admin\QrCommercesController as AdminQrCommercesController;
 use App\Http\Controllers\Api\Admin\RetraitController as AdminRetraitController;
 use App\Http\Controllers\Api\Admin\StatistiqueController;
+use App\Http\Controllers\Api\Admin\RechercheController as AdminRechercheController;
+use App\Http\Controllers\Api\Admin\RapportController as AdminRapportController;
+use App\Http\Controllers\Api\Admin\JournalAuditController as AdminJournalAuditController;
 use App\Http\Controllers\Api\Admin\UtilisateurController;
 use App\Http\Controllers\Api\AppelController;
 use App\Http\Controllers\Api\AssistantIaController;
@@ -691,6 +694,11 @@ Route::prefix('v1')->group(function () {
             Route::post('utilisateurs/{utilisateur}/deconnecter', [UtilisateurController::class, 'deconnecter']);
             Route::get('statistiques', [StatistiqueController::class, 'globales']);
             Route::get('statistiques/tableau-de-bord', [StatistiqueController::class, 'tableauDeBordGeneral']);
+            // Recherche globale (barre du haut) — les groupes sont filtrés par espace dans le contrôleur.
+            Route::get('recherche', [AdminRechercheController::class, 'globale'])->middleware('throttle:60,1');
+            // Journal d'audit — super-admin uniquement (vérifié dans le contrôleur).
+            Route::get('journal-audit', [AdminJournalAuditController::class, 'index']);
+            Route::get('rapports', [AdminRapportController::class, 'index'])->middleware('espace:reports');
             Route::put('parametres/support', [ParametreController::class, 'modifierSupport']);
             Route::put('parametres/contact-commercial', [ParametreController::class, 'modifierContactCommercial']);
             Route::put('parametres/contact-fournisseur', [ParametreController::class, 'modifierContactFournisseur']);
