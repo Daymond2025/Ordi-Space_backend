@@ -8,21 +8,16 @@ use App\Services\CommissionCommercial;
 use Illuminate\Console\Command;
 
 /**
- * Rattrapage des commissions commerciales jamais versées : jusqu'ici, la
- * commission n'était créditée que si la commande passait par le statut
- * « Validée ». Une commande confirmée autrement (feuille de statut du
- * coordinateur : directement « Livraison en cours » ou « Terminée »,
- * préparation fournisseur…) laissait « Mes paiements » vide.
- *
- * Verse la commission (même règle que crediterCommissionCommercialSiEligible :
- * une seule fois par commande) aux commandes confirmées qui n'en ont jamais
- * reçu. --simulation liste sans rien verser.
+ * Rattrapage des commissions commerciales jamais versées : verse la
+ * commission (même règle que crediterCommissionCommercialSiEligible : une
+ * seule fois par commande) aux commandes LIVRÉES qui n'en ont jamais reçu.
+ * --simulation liste sans rien verser.
  */
 class RattraperCommissionsCommerciaux extends Command
 {
     protected $signature = 'commissions:rattraper-commerciaux {--simulation : Lister les commissions manquantes sans les verser}';
 
-    protected $description = 'Verse les commissions commerciales des commandes confirmées qui n\'en ont jamais reçu.';
+    protected $description = 'Verse les commissions commerciales des commandes livrées qui n\'en ont jamais reçu.';
 
     public function handle(): int
     {
@@ -30,7 +25,7 @@ class RattraperCommissionsCommerciaux extends Command
 
         $commandes = Commande::withoutGlobalScopes()
             ->whereNotNull('commercial_id')
-            ->whereIn('statut_commande', STATUTS_COMMISSION_COMMERCIAL_ACQUISE)
+            ->where('statut_commande', STATUT_COMMISSION_COMMERCIAL_CREDITEE)
             ->whereNotIn('id', $creditees)
             ->with(['lignes.produit', 'commercial'])
             ->orderBy('id')

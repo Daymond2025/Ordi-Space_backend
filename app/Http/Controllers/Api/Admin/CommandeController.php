@@ -13,8 +13,10 @@ use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class CommandeController extends Controller
 {
@@ -50,7 +52,7 @@ class CommandeController extends Controller
 
         $terme = trim($data['q'] ?? '');
 
-        $commandes = Commande::with(['client.user', 'lignes.produit.images', 'commercial.user:id,nom,prenom', 'creePar:id,nom,prenom,type_utilisateur', 'canalVente', 'venteBoutique.livreur:id,nom,prenom', 'livraison.livreur.user:id,nom,prenom', 'paiement', 'acompte'])
+        $commandes = Commande::with(['client.user', 'lignes.produit.images', 'commercial.user:id,nom,prenom', 'creePar:id,nom,prenom,type_utilisateur', 'canalVente', 'venteBoutique.livreur:id,nom,prenom', 'livraison.livreur.user:id,nom,prenom', 'livraison.adresse.localite', 'paiement', 'acompte'])
             ->when($data['statut'] ?? null, fn ($q, $statut) => $q->where('statut_commande', $statut))
             ->when(($data['origine'] ?? null) === 'boutique', fn ($q) => $q->whereHas('venteBoutique'))
             ->when(($data['origine'] ?? null) === 'directe', fn ($q) => $q->whereDoesntHave('venteBoutique'))
@@ -71,6 +73,7 @@ class CommandeController extends Controller
                 $client = $commande->client?->user;
                 $vente = $commande->venteBoutique;
                 $livreurLivraison = $commande->livraison?->livreur?->user;
+                $adresse = $commande->livraison?->adresse;
 
                 return [
                     'id' => $commande->id,
@@ -101,6 +104,17 @@ class CommandeController extends Controller
                     'vendeur' => $vente ? trim(($vente->livreur->prenom ?? '').' '.($vente->livreur->nom ?? '')) : null,
                     'vendeur_id' => $vente?->livreur_id,
                     'source' => $vente?->source,
+                    // Date et lieu de livraison, visibles dès la liste (sans ouvrir le détail).
+                    'livraison' => $commande->livraison ? [
+                        'date_prevue' => $commande->livraison->date_livraison_prevue,
+                        'date_effective' => $commande->livraison->date_livraison_effective,
+                        'localite' => $lieu = $adresse?->localite?->nom ?? $adresse?->ville,
+                        // La rue reprend souvent le nom de la commune : pas de doublon.
+                        'precision' => trim(implode(', ', array_filter([
+                            $adresse?->rue && mb_strtolower(trim($adresse->rue)) !== mb_strtolower((string) $lieu) ? $adresse->rue : null,
+                            $adresse?->precision_lieu,
+                        ]))) ?: null,
+                    ] : null,
                     'livreur' => $livreurLivraison ? trim(($livreurLivraison->prenom ?? '').' '.($livreurLivraison->nom ?? '')) : null,
                     'statut_paiement' => $commande->paiement?->statut_paiement,
                     // Confirmation payée en ligne (page acheteur) : montant non remboursable, déduit du reliquat du client.
@@ -293,5 +307,72 @@ class CommandeController extends Controller
         );
 
         return $this->success($commande->fresh(['livraison.livreur.user', 'lignes.garantie']));
+    }
+
+    /**
+     * Suppression DÉFINITIVE d'une commande par l'Admin (commandes de test,
+     * d'étude…) : la commande et tout ce qui lui est rattaché — lignes,
+     * livraison, paiement, garanties, discussion, vente boutique — ainsi que
+     * les notifications qui pointent vers elle. Irréversible.
+     *
+     * - `confirmation` doit reprendre le numéro de la commande (garde-fou
+     *   contre un clic malheureux) ;
+     * - le stock encore réservé (commande ni livrée ni annulée) est rendu ;
+     * - la commission déjà créditée au commercial lui est reprise (comme pour
+     *   une annulation) : il ne garde pas d'argent pour une commande effacée ;
+     * - refusée si de l'argent a circulé ailleurs (fournisseur payé, prime de
+     *   parrainage versée, paiement de confirmation encaissé) : ces écritures
+     *   restent nécessaires à la comptabilité.
+     */
+    public function supprimer(Request $request, int $commande): JsonResponse
+    {
+        $commande = Commande::withoutGlobalScopes()->with(['lignes.produit', 'acompte'])->findOrFail($commande);
+
+        $request->validate([
+            'confirmation' => ['required', 'in:'.$commande->id],
+        ], [
+            'confirmation.in' => 'Saisissez le numéro de la commande pour confirmer la suppression.',
+        ]);
+
+        $bloquants = array_filter([
+            $commande->commissions_fournisseurs_versees ? 'le fournisseur a déjà été payé' : null,
+            $commande->parrainage_recompense_versee ? 'la prime de parrainage a déjà été versée' : null,
+            $commande->acompte?->statut === 'confirme' ? 'le client a payé sa confirmation en ligne' : null,
+        ]);
+        if ($bloquants !== []) {
+            throw ValidationException::withMessages([
+                'commande' => ['Suppression impossible : '.implode(', ', $bloquants).'. Cette commande reste nécessaire à la comptabilité ; annulez-la plutôt.'],
+            ]);
+        }
+
+        $id = $commande->id;
+        $resume = trim(($commande->lignes->first()?->produit?->nom_produit ?? 'commande').' — '.$commande->statut_commande);
+
+        DB::transaction(function () use ($commande, $id) {
+            // Stock réservé par une commande en cours : rendu au catalogue.
+            if (! in_array($commande->statut_commande, [STATUT_COMMANDE_LIVREE, STATUT_COMMANDE_ANNULEE], true)) {
+                $commande->lignes->each(fn ($ligne) => $ligne->produit?->increment('quantite_stock', $ligne->quantite));
+            }
+
+            $commande->reprendreCommissionCommercialSiEligible();
+
+            // Tables en RESTRICT d'abord, le reste part en cascade (lignes,
+            // livraison, paiement, garanties, messages, vente boutique…).
+            DB::table('abonnements_garantix')->whereIn('ligne_commande_id', $commande->lignes->pluck('id'))->delete();
+            DB::table('notifications_ordispace')->whereIn('lien', ["/commande/{$id}", "/commandes/{$id}", "/mes-commandes/{$id}"])->delete();
+
+            $commande->delete();
+        });
+
+        JournalAudit::enregistrer(
+            $request->user()->id,
+            'commande_supprimee',
+            'commande',
+            "Commande n°{$id} ({$resume}) supprimée définitivement par un administrateur.",
+            acteurId: $request->user()->id,
+        );
+        Log::info("Commande #{$id} supprimée définitivement par l'administrateur #{$request->user()->id}.");
+
+        return $this->success(['id' => $id]);
     }
 }

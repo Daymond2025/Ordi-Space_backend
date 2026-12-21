@@ -518,9 +518,9 @@ class CommandeController extends Controller
                 Garantie::genererPourCommande($commande);
             }
 
-            // "Commande validé" ("Mes paiements", app Commercial) — chemin
-            // principal de validation, ne passe pas par appliquerChangementStatut().
-            $commande->crediterCommissionCommercialSiEligible();
+            // Commission du commercial : créditée à la livraison seulement
+            // (CommandeObserver) — une commande numérique, livrée dès sa
+            // validation, la reçoit donc immédiatement.
 
             return $commande;
         });

@@ -69,7 +69,7 @@ class Commercial extends Model
         return $this->categorie_commercial === CATEGORIE_COMMERCIAL_INDEPENDANT;
     }
 
-    /** "Commande validé" (+commission_agent cumulé des lignes) — voir Commande::crediterCommissionCommercialSiEligible(). */
+    /** "Commande livrée" (+commission_agent cumulé des lignes) — voir Commande::crediterCommissionCommercialSiEligible(). */
     public function crediterPortefeuille(float $montant, string $libelle, ?int $commandeId, ?string $clientNom, ?string $clientLocalite): TransactionPortefeuilleCommercial
     {
         $this->increment('solde_portefeuille', $montant);

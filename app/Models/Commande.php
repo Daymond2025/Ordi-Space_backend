@@ -305,13 +305,13 @@ class Commande extends Model
     }
 
     /**
-     * "Commande validé" ("Mes paiements", app Commercial) — crédite la
+     * "Commande livrée" ("Mes paiements", app Commercial) — crédite la
      * commission du commercial PAR PRODUIT VENDU, selon son type (interne :
      * montant fixe ; indépendant : montant propre au produit, voir
      * App\Services\CommissionCommercial). Le montant est figé sur la commande
      * (commission_commercial) au moment du crédit. Idempotent (une seule
      * transaction "credit" par commande) pour rester correct même si la
-     * commande repasse par "validée" plusieurs fois (ex. après "reportée").
+     * commande repasse par "livrée" plusieurs fois (ex. correction de statut).
      * Le verrou sur le commercial + la contrainte unique (commande_id, type)
      * empêchent un double crédit si deux requêtes concurrentes passent toutes
      * les deux le premier exists() avant qu'aucune n'ait commité son insert.
@@ -353,7 +353,7 @@ class Commande extends Model
                 }
 
                 $commercial->crediterPortefeuille(
-                    $montant, 'Commande validé', $this->id, $this->nomClientPourPortefeuille(), $this->localitePourPortefeuille()
+                    $montant, 'Commande livrée', $this->id, $this->nomClientPourPortefeuille(), $this->localitePourPortefeuille()
                 );
             });
         } catch (\Illuminate\Database\QueryException $e) {
@@ -449,9 +449,12 @@ class Commande extends Model
             && in_array($this->statut_commande, STATUTS_COMMANDE_SUIVI_CLIENT, true);
         $motif = $motif !== null && trim($motif) !== '' ? trim($motif) : null;
         $dateReport = $cible === STATUT_COMMANDE_REPORTEE ? $dateReport : null;
+        // Annulation motivée (panneau « Suivi du client » de l'Admin) : le
+        // motif est gardé sur la commande et envoyé au commercial.
+        $annulationMotivee = $cible === STATUT_COMMANDE_ANNULEE && $motif !== null;
 
         $this->forceFill([
-            'motif_statut' => $estSuivi ? $motif : null,
+            'motif_statut' => $estSuivi || $annulationMotivee ? $motif : null,
             'date_report' => $dateReport,
         ])->save();
 
@@ -472,11 +475,12 @@ class Commande extends Model
             return;
         }
 
-        if (! $estSuivi) {
+        if (! $estSuivi && ! $annulationMotivee) {
             return;
         }
 
         $libelle = match ($cible) {
+            STATUT_COMMANDE_ANNULEE => 'Commande annulée',
             STATUT_COMMANDE_REPORTEE => 'Livraison reportée'.($dateReport ? ' au '.$dateReport->locale('fr')->translatedFormat('l j F Y à H\\hi') : ''),
             STATUT_COMMANDE_CLIENT_INJOIGNABLE => 'Client injoignable',
             default => 'Numéro incorrect',
@@ -523,8 +527,8 @@ class Commande extends Model
                     'coordinateur_id' => $this->coordinateur_id ?? $coordinateurId,
                     'date_validation' => $this->date_validation ?? now(),
                 ]);
-
-                $this->crediterCommissionCommercialSiEligible();
+                // Pas de commission ici : elle est créditée à la livraison
+                // (CommandeObserver, STATUT_COMMISSION_COMMERCIAL_CREDITEE).
             }
 
             if ($cible === STATUT_COMMANDE_EN_PREPARATION) {

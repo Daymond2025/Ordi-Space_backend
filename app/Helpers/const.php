@@ -76,12 +76,18 @@ defined('STATUT_COMMANDE_NUMERO_INCORRECT') || define('STATUT_COMMANDE_NUMERO_IN
 // Statuts de suivi du client (joindre le client, prendre sa disponibilité) :
 // ils portent un motif, et le report une nouvelle date de livraison.
 defined('STATUTS_COMMANDE_SUIVI_CLIENT') || define('STATUTS_COMMANDE_SUIVI_CLIENT', [STATUT_COMMANDE_REPORTEE, STATUT_COMMANDE_CLIENT_INJOIGNABLE, STATUT_COMMANDE_NUMERO_INCORRECT]);
-// Statuts où la commande est confirmée : la commission du commercial lui est versée
-// (une seule fois), quel que soit le chemin (Valider, feuille de statut, préparation,
-// livreur, livraison) — voir CommandeObserver et Commande::crediterCommissionCommercialSiEligible().
+// Statuts où la commande est confirmée (une « vente » dans les statistiques et
+// objectifs des commerciaux). La commission, elle, n'est créditée qu'à la
+// livraison — voir STATUT_COMMISSION_COMMERCIAL_CREDITEE.
 defined('STATUTS_COMMISSION_COMMERCIAL_ACQUISE') || define('STATUTS_COMMISSION_COMMERCIAL_ACQUISE', [
     STATUT_COMMANDE_VALIDEE, STATUT_COMMANDE_EN_PREPARATION, STATUT_COMMANDE_EN_LIVRAISON, STATUT_COMMANDE_LIVREE,
 ]);
+// Statut qui crédite la commission du commercial sur son portefeuille (une seule
+// fois, quel que soit le chemin) : la commande livrée. Avant, la validation
+// suffisait et le commercial pouvait retirer une commission sur une commande
+// finalement jamais livrée — voir CommandeObserver et
+// Commande::crediterCommissionCommercialSiEligible().
+defined('STATUT_COMMISSION_COMMERCIAL_CREDITEE') || define('STATUT_COMMISSION_COMMERCIAL_CREDITEE', STATUT_COMMANDE_LIVREE);
 
 // ----- Statuts LIVRAISON (cf. migration create_livraisons_table) -----------
 defined('STATUT_LIVRAISON_EN_PREPARATION') || define('STATUT_LIVRAISON_EN_PREPARATION', 'en_preparation');

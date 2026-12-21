@@ -11,7 +11,7 @@ use Tests\TestCase;
 
 /**
  * "Mes paiements" (app Commercial) — crédit FIXE (COMMISSION_COMMERCIAL_PAR_VENTE)
- * à la validation d'une commande (Commande::crediterCommissionCommercialSiEligible()),
+ * à la livraison d'une commande (Commande::crediterCommissionCommercialSiEligible()),
  * repris si elle est ensuite annulée (reprendreCommissionCommercialSiEligible()).
  * Voir Api\Commercial\EspaceController::portefeuille().
  */
@@ -42,7 +42,7 @@ class PortefeuilleCommercialTest extends TestCase
         return Commande::findOrFail($reponse->json('data.id'));
     }
 
-    public function test_la_validation_credite_le_montant_fixe_quel_que_soit_le_produit(): void
+    public function test_la_livraison_credite_le_montant_fixe_quel_que_soit_le_produit(): void
     {
         $commercial = $this->creerCommercial();
         $coordinateur = $this->creerCoordinateur();
@@ -55,27 +55,26 @@ class PortefeuilleCommercialTest extends TestCase
         ]);
         $commande = Commande::findOrFail($reponse->json('data.id'));
 
-        $this->actingAs($coordinateur)->postJson("/api/v1/commandes/{$commande->id}/valider")->assertOk();
+        $this->actingAs($coordinateur)->postJson("/api/v1/commandes/{$commande->id}/statut", ['statut_commande' => STATUT_COMMANDE_LIVREE])->assertOk();
 
         // Le produit a commission_agent=8000, mais le commercial ne touche
         // que le montant fixe (1000) — jamais ce champ par produit.
         $this->assertDatabaseHas('commerciaux', ['user_id' => $commercial->id, 'solde_portefeuille' => 1000]);
         $this->assertDatabaseHas('transactions_portefeuille_commerciaux', [
-            'commercial_id' => $commercial->id, 'commande_id' => $commande->id, 'type' => 'credit', 'montant' => 1000, 'libelle' => 'Commande validé',
+            'commercial_id' => $commercial->id, 'commande_id' => $commande->id, 'type' => 'credit', 'montant' => 1000, 'libelle' => 'Commande livrée',
         ]);
     }
 
-    public function test_annuler_une_commande_validee_reprend_la_commission(): void
+    public function test_annuler_une_commande_livree_reprend_la_commission(): void
     {
         $commercial = $this->creerCommercial();
         $coordinateur = $this->creerCoordinateur();
         $commande = $this->creerCommandeCommercial($commercial);
 
-        $this->actingAs($coordinateur)->postJson("/api/v1/commandes/{$commande->id}/valider")->assertOk();
+        $this->actingAs($coordinateur)->postJson("/api/v1/commandes/{$commande->id}/statut", ['statut_commande' => STATUT_COMMANDE_LIVREE])->assertOk();
         $this->assertDatabaseHas('commerciaux', ['user_id' => $commercial->id, 'solde_portefeuille' => 1000]);
 
-        // Le commercial lui-même peut annuler sa propre commande (périmètre 3 statuts).
-        $this->actingAs($commercial)->postJson("/api/v1/commandes/{$commande->id}/statut", [
+        $this->actingAs($coordinateur)->postJson("/api/v1/commandes/{$commande->id}/statut", [
             'statut_commande' => 'annulee',
         ])->assertOk();
 
@@ -118,7 +117,7 @@ class PortefeuilleCommercialTest extends TestCase
         $commande = $this->creerCommandeCommercial($commercial);
         $commande->load('client.user');
 
-        $this->actingAs($coordinateur)->postJson("/api/v1/commandes/{$commande->id}/valider")->assertOk();
+        $this->actingAs($coordinateur)->postJson("/api/v1/commandes/{$commande->id}/statut", ['statut_commande' => STATUT_COMMANDE_LIVREE])->assertOk();
 
         $reponse = $this->actingAs($commercial)->getJson('/api/v1/commercial/espace/portefeuille?periode=tout');
 
@@ -126,7 +125,7 @@ class PortefeuilleCommercialTest extends TestCase
         $reponse->assertJsonPath('data.solde', 1000);
         $reponse->assertJsonPath('data.disponible', 1000);
         $this->assertCount(1, $reponse->json('data.transactions'));
-        $this->assertSame('Commande validé', $reponse->json('data.transactions.0.libelle'));
+        $this->assertSame('Commande livrée', $reponse->json('data.transactions.0.libelle'));
         $this->assertNotNull($reponse->json('data.transactions.0.client_nom'));
     }
 
@@ -136,7 +135,7 @@ class PortefeuilleCommercialTest extends TestCase
         $commercialB = $this->creerCommercial();
         $coordinateur = $this->creerCoordinateur();
         $commande = $this->creerCommandeCommercial($commercialA);
-        $this->actingAs($coordinateur)->postJson("/api/v1/commandes/{$commande->id}/valider")->assertOk();
+        $this->actingAs($coordinateur)->postJson("/api/v1/commandes/{$commande->id}/statut", ['statut_commande' => STATUT_COMMANDE_LIVREE])->assertOk();
 
         $reponse = $this->actingAs($commercialB)->getJson('/api/v1/commercial/espace/portefeuille?periode=tout');
 
@@ -152,10 +151,10 @@ class PortefeuilleCommercialTest extends TestCase
         $commercial = $this->creerCommercial();
         $coordinateur = $this->creerCoordinateur();
 
-        // Autant de commandes validées que nécessaire pour atteindre le solde visé.
+        // Autant de commandes livrées que nécessaire pour atteindre le solde visé.
         for ($i = 0; $i < $solde / 1000; $i++) {
             $commande = $this->creerCommandeCommercial($commercial);
-            $this->actingAs($coordinateur)->postJson("/api/v1/commandes/{$commande->id}/valider")->assertOk();
+            $this->actingAs($coordinateur)->postJson("/api/v1/commandes/{$commande->id}/statut", ['statut_commande' => STATUT_COMMANDE_LIVREE])->assertOk();
         }
 
         return $commercial;

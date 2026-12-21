@@ -39,10 +39,10 @@ class CommandeObserver
 
         $statut = $commande->statut_commande;
 
-        // Commission du commercial : versée dès que la commande est confirmée,
-        // même si le coordinateur saute l'étape « Validée » (feuille de statut :
-        // directement en livraison ou terminée) — sinon « Mes paiements » restait vide.
-        if (in_array($statut, STATUTS_COMMISSION_COMMERCIAL_ACQUISE, true)) {
+        // Commission du commercial : créditée quand la commande est livrée
+        // (quel que soit le chemin : livreur, feuille de statut, Admin,
+        // commande numérique livrée dès sa validation), jamais à la validation.
+        if ($statut === STATUT_COMMISSION_COMMERCIAL_CREDITEE) {
             $commande->crediterCommissionCommercialSiEligible();
         }
         DB::afterCommit(fn () => N::sansEchec(fn () => $this->notifierStatut($commande, $statut)));
@@ -83,7 +83,14 @@ class CommandeObserver
                 break;
 
             case STATUT_COMMANDE_ANNULEE:
-                N::notifier($commercial, 'commande_annulee', 'Commande annulée', "La commande n°{$id} a été annulée.", $lien, urgente: true);
+                N::notifier(
+                    $commercial,
+                    'commande_annulee',
+                    'Commande annulée',
+                    "La commande n°{$id} a été annulée.".($commande->motif_statut ? " Motif : {$commande->motif_statut}" : ''),
+                    $lien,
+                    urgente: true,
+                );
                 N::notifier($client, 'commande_annulee', 'Commande annulée', "Votre commande n°{$id} a été annulée. Contactez-nous pour toute question.", "/mes-commandes/{$id}");
                 break;
 

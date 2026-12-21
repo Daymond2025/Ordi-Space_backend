@@ -45,7 +45,7 @@ class CommercialInterneIndependantTest extends TestCase
         ])->assertCreated();
 
         $commande = Commande::findOrFail($reponse->json('data.id'));
-        $this->actingAs($this->creerCoordinateur())->postJson("/api/v1/commandes/{$commande->id}/valider")->assertOk();
+        $this->actingAs($this->creerCoordinateur())->postJson("/api/v1/commandes/{$commande->id}/statut", ['statut_commande' => STATUT_COMMANDE_LIVREE])->assertOk();
 
         return $commande->fresh();
     }
