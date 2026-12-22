@@ -837,6 +837,16 @@ Route::prefix('v1')->group(function () {
                 Route::get('retraits', [AdminRetraitController::class, 'index']);
                 Route::post('retraits/{retrait}/valider', [AdminRetraitController::class, 'valider']);
                 Route::post('retraits/{retrait}/refuser', [AdminRetraitController::class, 'refuser']);
+
+                // Gestionnaire de comptabilité (lecture seule, calculé depuis les données de la plateforme).
+                Route::prefix('comptabilite')->group(function () {
+                    Route::get('synthese', [\App\Http\Controllers\Api\Admin\ComptabiliteController::class, 'synthese']);
+                    Route::get('ventes', [\App\Http\Controllers\Api\Admin\ComptabiliteController::class, 'ventes']);
+                    Route::get('journal', [\App\Http\Controllers\Api\Admin\ComptabiliteController::class, 'journal']);
+                    Route::get('tresorerie', [\App\Http\Controllers\Api\Admin\ComptabiliteController::class, 'tresorerie']);
+                    Route::get('engagements', [\App\Http\Controllers\Api\Admin\ComptabiliteController::class, 'engagements']);
+                    Route::get('commissions', [\App\Http\Controllers\Api\Admin\ComptabiliteController::class, 'commissions']);
+                });
             });
 
             Route::middleware('espace:coordinateurs')->group(function () {
