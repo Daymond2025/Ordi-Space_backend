@@ -4,6 +4,7 @@ namespace App\Observers;
 
 use App\Models\Commande;
 use App\Services\NotificationService as N;
+use App\Services\Stock\StockCommandeService;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -45,6 +46,9 @@ class CommandeObserver
         if ($statut === STATUT_COMMISSION_COMMERCIAL_CREDITEE) {
             $commande->crediterCommissionCommercialSiEligible();
         }
+
+        // Module Stock : réservation, sortie, vente, libération des unités (§6 du cahier des charges).
+        StockCommandeService::surChangementStatut($commande);
         DB::afterCommit(fn () => N::sansEchec(fn () => $this->notifierStatut($commande, $statut)));
     }
 

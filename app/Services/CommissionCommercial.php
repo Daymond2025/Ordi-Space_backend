@@ -6,6 +6,7 @@ use App\Models\Commande;
 use App\Models\Commercial;
 use App\Models\LigneCommande;
 use App\Models\Produit;
+use App\Services\Stock\StockConst;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\Relation;
 
@@ -25,10 +26,10 @@ class CommissionCommercial
     public static function tauxPourProduit(?Commercial $commercial, ?Produit $produit): float
     {
         if ($commercial?->estIndependant()) {
-            return (float) ($produit?->commission_commercial_independant ?? COMMISSION_COMMERCIAL_INDEPENDANT_DEFAUT);
+            return (float) ($produit?->commission_commercial_independant ?? StockConst::reglage('stock_commission_independant'));
         }
 
-        return (float) COMMISSION_COMMERCIAL_INTERNE;
+        return StockConst::reglage('stock_commission_interne');
     }
 
     /** Montant dû pour cette commande, calculé à partir de ses lignes (jamais le montant figé). */
