@@ -157,6 +157,21 @@ class StockReferentielController extends StockBaseController
         return $this->success(StockConst::reglages());
     }
 
+    /** Reprise de l'existant : aperçu de ce qui serait créé à partir du catalogue et des ventes livrées. */
+    public function reprise(Request $request): JsonResponse
+    {
+        $this->droits($request)->exiger($this->droits($request)->estDG(), 'La reprise de l’existant est réservée au DG.');
+
+        return $this->success(\App\Services\Stock\StockRepriseService::analyser());
+    }
+
+    public function appliquerReprise(Request $request): JsonResponse
+    {
+        $this->droits($request)->exiger($this->droits($request)->estDG(), 'La reprise de l’existant est réservée au DG.');
+        $resultat = \App\Services\Stock\StockRepriseService::appliquer($request->user());
+        return $this->success($resultat + ['apercu' => \App\Services\Stock\StockRepriseService::analyser()]);
+    }
+
     public function enregistrerAcces(Request $request, User $user): JsonResponse
     {
         $this->droits($request)->exiger($this->droits($request)->estDG(), 'Paramètres réservés au DG.');

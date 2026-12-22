@@ -18,7 +18,7 @@ class StockColis extends Model
 {
     protected $table = 'stock_colis';
 
-    protected $fillable = ['commande_id','stock_unite_id','sous_traitance_id','stock_produit_id','circuit','type_transaction','fournisseur_id','commercial_id','lieu_sortie_id','livreur_id','prix_vente','prix_achat','commission_commercial','commission_point_relais','surcout_livraison','couts_anterieurs','marge_reelle','date_livraison'];
+    protected $fillable = ['commande_id','stock_unite_id','sous_traitance_id','stock_produit_id','circuit','type_transaction','fournisseur_id','commercial_id','lieu_sortie_id','livreur_id','prix_vente','prix_achat','commission_commercial','commission_point_relais','surcout_livraison','couts_anterieurs','marge_reelle','date_livraison','origine'];
 
     protected function casts(): array
     {

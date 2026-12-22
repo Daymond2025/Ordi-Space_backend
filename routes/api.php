@@ -712,6 +712,8 @@ Route::prefix('v1')->group(function () {
                 Route::put('parametres/lieux/{lieu}', [Stock\StockReferentielController::class, 'enregistrerLieu']);
                 Route::put('parametres/reglages', [Stock\StockReferentielController::class, 'enregistrerReglages']);
                 Route::put('parametres/acces/{user}', [Stock\StockReferentielController::class, 'enregistrerAcces']);
+                Route::get('reprise', [Stock\StockReferentielController::class, 'reprise']);
+                Route::post('reprise', [Stock\StockReferentielController::class, 'appliquerReprise']);
                 Route::get('tableau-de-bord', [Stock\StockAnalyseController::class, 'tableauDeBord']);
                 Route::get('statistiques', [Stock\StockAnalyseController::class, 'statistiques']);
                 Route::get('journal', [Stock\StockAnalyseController::class, 'journal']);

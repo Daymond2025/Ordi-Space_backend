@@ -45,7 +45,7 @@ class StockAnalyseController extends StockBaseController
 
     private static function pct(?float $part, ?float $total): ?float
     {
-        return $total ? round($part / $total * 100, 1) : null;
+        return $total && $part !== null ? round($part / $total * 100, 1) : null;
     }
 
     /** Valeur et unités du stock (statuts encore sous la garde d'Ordi'Space). */
@@ -73,8 +73,12 @@ class StockAnalyseController extends StockBaseController
         $precedent = StockColis::whereBetween('date_livraison', [$debut->copy()->subSeconds($duree + 1), $debut->copy()->subSecond()])
             ->when($lieux, fn ($q) => $q->whereIn('lieu_sortie_id', $lieux));
         $ca = (float) (clone $colis)->sum('prix_vente');
-        $marge = (float) (clone $colis)->sum('marge_reelle');
-        $margePrec = (clone $precedent)->count() ? (float) (clone $precedent)->sum('marge_reelle') : null;
+        // Marge : seulement sur les colis dont le prix d'achat est connu.
+        $margeConnue = (clone $colis)->whereNotNull('marge_reelle');
+        $marge = (float) (clone $margeConnue)->sum('marge_reelle');
+        $caConnu = (float) (clone $margeConnue)->sum('prix_vente');
+        $avecMarge = (clone $margeConnue)->count();
+        $margePrec = (clone $precedent)->whereNotNull('marge_reelle')->count() ? (float) (clone $precedent)->sum('marge_reelle') : null;
 
         $pertes = StockDeclaration::where('statut', 'validee')->whereIn('type', self::TYPES_PERTE)
             ->whereBetween('validee_le', [$debut, $fin])->when($lieux, fn ($q) => $q->whereIn('lieu_id', $lieux));
@@ -118,8 +122,8 @@ class StockAnalyseController extends StockBaseController
                 'stock_depot' => $droits->voitPrixAchat() ? $this->valeurStock(StockConst::DEPOT_VENTE, $lieux) : ['valeur' => null, 'unites' => $this->valeurStock(StockConst::DEPOT_VENTE, $lieux)['unites']],
                 'ventes' => ['colis' => (clone $colis)->count(), 'chiffre_affaires' => $ca],
                 'marge' => $droits->voitMarges() ? [
-                    'valeur' => (clone $colis)->count() ? $marge : null,
-                    'pct' => self::pct($marge, $ca),
+                    'valeur' => $avecMarge ? $marge : null,
+                    'pct' => $avecMarge ? self::pct($marge, $caConnu) : null,
                     'variation_pct' => $margePrec ? round(($marge - $margePrec) / abs($margePrec) * 100, 1) : null,
                 ] : null,
                 'ruptures' => ['nombre' => $ruptures->count()],
@@ -168,7 +172,9 @@ class StockAnalyseController extends StockBaseController
             ->when($f['fournisseur_id'] ?? null, fn ($q, $v) => $q->where('fournisseur_id', $v))
             ->when($request->boolean('marge_faible'), fn ($q) => $q->whereRaw('marge_reelle < prix_vente * ? / 100', [$seuil]));
 
+        // Marge et achats : seulement sur les colis dont le prix d'achat est connu (le reste est « Non disponible »).
         $totaux = (clone $base)->selectRaw('COUNT(*) as colis, SUM(prix_vente) as ca, SUM(prix_achat) as achats, SUM(marge_reelle) as marge,
+            SUM(CASE WHEN marge_reelle IS NOT NULL THEN prix_vente ELSE 0 END) as ca_connu, SUM(CASE WHEN marge_reelle IS NULL THEN 1 ELSE 0 END) as sans_marge,
             SUM(COALESCE(commission_commercial,0) + COALESCE(commission_point_relais,0) + COALESCE(surcout_livraison,0) + COALESCE(couts_anterieurs,0)) as couts')->first();
 
         $page = (clone $base)->with('stockProduit')->orderByDesc('date_livraison')->paginate(25)
@@ -180,8 +186,9 @@ class StockAnalyseController extends StockBaseController
                 'chiffre_affaires' => (float) $totaux->ca,
                 'achats' => (float) $totaux->achats,
                 'couts' => (float) $totaux->couts,
-                'marge' => (int) $totaux->colis ? (float) $totaux->marge : null,
-                'marge_pct' => self::pct((float) $totaux->marge, (float) $totaux->ca),
+                'marge' => (int) $totaux->colis > (int) $totaux->sans_marge ? (float) $totaux->marge : null,
+                'marge_pct' => (int) $totaux->colis > (int) $totaux->sans_marge ? self::pct((float) $totaux->marge, (float) $totaux->ca_connu) : null,
+                'colis_sans_marge' => (int) $totaux->sans_marge,
             ],
             'seuil_marge_faible' => $seuil,
             'colis' => $page,
@@ -205,7 +212,8 @@ class StockAnalyseController extends StockBaseController
             'total_couts' => $couts,
             'marge_reelle' => $c->marge_reelle,
             'marge_pct' => $pct,
-            'alerte' => $c->marge_reelle < 0 ? 'negative' : ($pct !== null && $pct < $seuil ? 'faible' : null),
+            'origine' => $c->origine,
+            'alerte' => $c->marge_reelle === null ? null : ($c->marge_reelle < 0 ? 'negative' : ($pct !== null && $pct < $seuil ? 'faible' : null)),
         ];
     }
 
@@ -216,7 +224,8 @@ class StockAnalyseController extends StockBaseController
         $colis->load('stockProduit', 'unite', 'lieuSortie', 'fournisseur:user_id,nom_entreprise', 'commercial:id,nom,prenom', 'livreur:id,nom,prenom');
 
         return $this->success($this->ligneColis($colis, StockConst::reglage('stock_marge_faible_pct')) + [
-            'marge_entree' => $colis->prix_vente - $colis->prix_achat,
+            'marge_entree' => $colis->prix_achat !== null ? $colis->prix_vente - $colis->prix_achat : null,
+            'origine' => $colis->origine,
             'commission_commercial' => $colis->commission_commercial,
             'commission_point_relais' => $colis->commission_point_relais,
             'surcout_livraison' => $colis->surcout_livraison,
@@ -291,8 +300,10 @@ class StockAnalyseController extends StockBaseController
             $parCircuit = collect(StockConst::CIRCUITS)->map(function ($circuit) use ($colis) {
                 $g = $colis->where('circuit', $circuit);
 
-                return ['circuit' => $circuit, 'colis' => $g->count(), 'marge' => $g->count() ? (float) $g->sum('marge_reelle') : null,
-                    'marge_pct' => self::pct((float) $g->sum('marge_reelle'), (float) $g->sum('prix_vente'))];
+                $connus = $g->whereNotNull('marge_reelle');
+
+                return ['circuit' => $circuit, 'colis' => $g->count(), 'marge' => $connus->count() ? (float) $connus->sum('marge_reelle') : null,
+                    'marge_pct' => $connus->count() ? self::pct((float) $connus->sum('marge_reelle'), (float) $connus->sum('prix_vente')) : null];
             })->values();
             $ouPart = [
                 'commissions_commerciaux' => (float) $colis->sum('commission_commercial'),
@@ -304,8 +315,11 @@ class StockAnalyseController extends StockBaseController
             $parType = collect(StockConst::TYPES_TRANSACTION)->map(function ($t) use ($colis) {
                 $g = $colis->where('type_transaction', $t);
 
+                $connus = $g->whereNotNull('marge_reelle');
+
                 return ['type_transaction' => $t, 'colis' => $g->count(), 'chiffre_affaires' => (float) $g->sum('prix_vente'),
-                    'marge' => $g->count() ? (float) $g->sum('marge_reelle') : null, 'marge_pct' => self::pct((float) $g->sum('marge_reelle'), (float) $g->sum('prix_vente'))];
+                    'marge' => $connus->count() ? (float) $connus->sum('marge_reelle') : null,
+                    'marge_pct' => $connus->count() ? self::pct((float) $connus->sum('marge_reelle'), (float) $connus->sum('prix_vente')) : null];
             })->values();
             $dettes = StockDetteFournisseur::with('fournisseur:user_id,nom_entreprise')->where('statut', 'due')
                 ->when($fournisseurId, fn ($q, $v) => $q->where('fournisseur_id', $v))->get()
@@ -326,7 +340,7 @@ class StockAnalyseController extends StockBaseController
             'produit' => $g->first()->stockProduit?->nom,
             'unites' => $g->count(),
             'chiffre_affaires' => (float) $g->sum('prix_vente'),
-            'marge' => $droits->voitMarges() ? (float) $g->sum('marge_reelle') : null,
+            'marge' => $droits->voitMarges() && $g->whereNotNull('marge_reelle')->isNotEmpty() ? (float) $g->sum('marge_reelle') : null,
         ])->sortByDesc($droits->voitMarges() ? 'marge' : 'unites')->take(10)->values();
 
         // 8. Ruptures, par lieu, depuis combien de jours

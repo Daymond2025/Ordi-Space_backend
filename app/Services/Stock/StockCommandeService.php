@@ -364,6 +364,9 @@ class StockCommandeService
         foreach (StockSousTraitance::where('commande_id', $commande->id)->whereIn('statut', ['a_envoyer', 'envoyee', 'acceptee'])->get() as $st) {
             self::livrerSousTraitance($st, ['numero_serie' => null, 'frais_livraison' => null, 'frais_payes_par' => null]);
         }
+
+        // Produits repris du catalogue vendus sans unité identifiée : la vente nourrit quand même marges et statistiques.
+        StockRepriseService::colisPourVentesHorsStock($commande);
     }
 
     public static function livrerSousTraitance(StockSousTraitance $st, array $data): void

@@ -18,11 +18,11 @@ class StockProduit extends Model
 {
     protected $table = 'stock_produits';
 
-    protected $fillable = ['categorie_id','marque','modele','processeur','memoire_ram','stockage','ecran','etat','suivi_serie','garantie_mois','seuil_alerte','photo','produit_id','catalogues','cree_par'];
+    protected $fillable = ['categorie_id','marque','modele','processeur','memoire_ram','stockage','ecran','etat','suivi_serie','garantie_mois','seuil_alerte','photo','produit_id','catalogues','quantite_catalogue_reprise','repris_le','cree_par'];
 
     protected function casts(): array
     {
-        return ['suivi_serie' => 'boolean', 'catalogues' => 'array', 'garantie_mois' => 'integer', 'seuil_alerte' => 'integer'];
+        return ['suivi_serie' => 'boolean', 'catalogues' => 'array', 'garantie_mois' => 'integer', 'seuil_alerte' => 'integer', 'quantite_catalogue_reprise' => 'integer', 'repris_le' => 'datetime'];
     }
 
     protected $appends = ['nom', 'photo_url'];

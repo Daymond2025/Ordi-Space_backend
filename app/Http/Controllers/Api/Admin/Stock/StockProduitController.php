@@ -35,7 +35,7 @@ class StockProduitController extends StockBaseController
         $lieux = $droits->lieuxLimites() ?? (! empty($f['lieu_id']) ? [(int) $f['lieu_id']] : null);
         $terme = trim($f['q'] ?? '');
 
-        $produits = StockProduit::with('categorie:id,nom_categorie')
+        $produits = StockProduit::with('categorie:id,nom_categorie', 'produit:id,fournisseur_id,prix,prix_vente,quantite_stock', 'produit.fournisseur:user_id,nom_entreprise')
             ->when($terme !== '', fn ($q) => $q->where(function ($q) use ($terme) {
                 $q->where(function ($q) use ($terme) {
                     foreach (preg_split('/\s+/', $terme) as $mot) {
@@ -47,7 +47,9 @@ class StockProduitController extends StockBaseController
             ->when($f['categorie_id'] ?? null, fn ($q, $v) => $q->where('categorie_id', $v))
             ->when($f['marque'] ?? null, fn ($q, $v) => $q->where('marque', $v))
             ->when($f['etat'] ?? null, fn ($q, $v) => $q->where('etat', $v))
-            ->when($f['fournisseur_id'] ?? null, fn ($q, $v) => $q->whereIn('id', \App\Models\Stock\StockLigneEntree::whereHas('entree', fn ($e) => $e->where('fournisseur_id', $v)->where('statut', 'validee'))->select('stock_produit_id')))
+            ->when($f['fournisseur_id'] ?? null, fn ($q, $v) => $q->where(fn ($w) => $w
+                ->whereIn('id', \App\Models\Stock\StockLigneEntree::whereHas('entree', fn ($e) => $e->where('fournisseur_id', $v)->where('statut', 'validee'))->select('stock_produit_id'))
+                ->orWhereIn('produit_id', \App\Models\Produit::withTrashed()->where('fournisseur_id', $v)->select('id'))))
             ->when($f['type_transaction'] ?? null, fn ($q, $v) => $v === StockConst::SOUS_TRAITANCE
                 ? $q->whereIn('id', \App\Models\Stock\StockLigneEntree::whereHas('entree', fn ($e) => $e->where('type_transaction', $v)->where('statut', 'validee'))->select('stock_produit_id'))
                 : $q->whereHas('unites', fn ($u) => $u->where('type_transaction', $v)))
@@ -63,8 +65,9 @@ class StockProduitController extends StockBaseController
             $parLieu = collect($quantites[$p->id] ?? []);
             $ref = $refs[$p->id] ?? null;
             $offre = $ref ? null : StockCommandeService::offreSousTraitance($p->id);
-            $prixAchat = $ref?->prix_achat ?? $offre?->prix_achat;
-            $prixVente = $ref?->prix_vente ?? $offre?->prix_vente;
+            $cat = ($ref || $offre) ? null : self::referenceCatalogue($p);
+            $prixAchat = $ref?->prix_achat ?? $offre?->prix_achat ?? $cat['prix_achat'] ?? null;
+            $prixVente = $ref?->prix_vente ?? $offre?->prix_vente ?? $cat['prix_vente'] ?? null;
             $disponible = (int) $parLieu->sum('disponible');
 
             return [
@@ -73,9 +76,11 @@ class StockProduitController extends StockBaseController
                 'photo_url' => $p->photo_url,
                 'categorie' => $p->categorie?->nom_categorie,
                 'etat' => $p->etat,
-                'type_transaction' => $ref?->type_transaction ?? ($offre ? StockConst::SOUS_TRAITANCE : null),
-                'fournisseur' => $ref?->fournisseur?->nom_entreprise ?? $offre?->entree?->fournisseur?->nom_entreprise,
+                'type_transaction' => $ref?->type_transaction ?? ($offre ? StockConst::SOUS_TRAITANCE : ($cat['type_transaction'] ?? null)),
+                'fournisseur' => $ref?->fournisseur?->nom_entreprise ?? $offre?->entree?->fournisseur?->nom_entreprise ?? $cat['fournisseur'] ?? null,
+                'source_reference' => $cat ? 'catalogue' : ($ref || $offre ? 'stock' : null),
                 'disponible' => $disponible,
+                'catalogue_non_identifie' => self::catalogueNonIdentifie($p, (int) $parLieu->sum('publie')),
                 'reserve' => (int) $parLieu->sum('reserve'),
                 'non_publie' => $disponible - (int) $parLieu->sum('publie'),
                 'seuil_alerte' => $p->seuil_alerte,
@@ -161,7 +166,7 @@ class StockProduitController extends StockBaseController
     {
         $droits = $this->droits($request);
         $limites = $droits->lieuxLimites();
-        $produit->load('categorie:id,nom_categorie', 'produit:id,nom_produit,quantite_stock');
+        $produit->load('categorie:id,nom_categorie', 'produit:id,nom_produit,quantite_stock,fournisseur_id,prix,prix_vente', 'produit.fournisseur:user_id,nom_entreprise');
 
         $quantites = StockService::quantitesParProduitEtLieu([$produit->id], $limites)[$produit->id] ?? [];
         $lieux = StockService::lieuxActifs()->when($limites !== null, fn ($c) => $c->whereIn('id', $limites));
@@ -185,15 +190,18 @@ class StockProduitController extends StockBaseController
 
         $ref = StockUnite::with('fournisseur:user_id,nom_entreprise')->where('stock_produit_id', $produit->id)->orderByDesc('id')->first();
         $offre = StockCommandeService::offreSousTraitance($produit->id);
+        $cat = ($ref || $offre) ? null : self::referenceCatalogue($produit);
 
         return $this->success([
             'produit' => $produit->toArray() + ['nom' => $produit->nom, 'photo_url' => $produit->photo_url, 'categorie_nom' => $produit->categorie?->nom_categorie],
             'reference' => [
-                'type_transaction' => $ref?->type_transaction ?? ($offre ? StockConst::SOUS_TRAITANCE : null),
-                'fournisseur' => $ref?->fournisseur?->nom_entreprise ?? $offre?->entree?->fournisseur?->nom_entreprise,
-                'prix_achat' => $droits->voitPrixAchat() ? ($ref?->prix_achat ?? $offre?->prix_achat) : null,
-                'prix_vente' => $ref?->prix_vente ?? $offre?->prix_vente,
+                'type_transaction' => $ref?->type_transaction ?? ($offre ? StockConst::SOUS_TRAITANCE : ($cat['type_transaction'] ?? null)),
+                'fournisseur' => $ref?->fournisseur?->nom_entreprise ?? $offre?->entree?->fournisseur?->nom_entreprise ?? $cat['fournisseur'] ?? null,
+                'prix_achat' => $droits->voitPrixAchat() ? ($ref?->prix_achat ?? $offre?->prix_achat ?? $cat['prix_achat'] ?? null) : null,
+                'prix_vente' => $ref?->prix_vente ?? $offre?->prix_vente ?? $cat['prix_vente'] ?? null,
+                'source' => $cat ? 'catalogue' : ($ref || $offre ? 'stock' : null),
             ],
+            'catalogue_non_identifie' => self::catalogueNonIdentifie($produit, (int) collect($quantites)->sum('publie')),
             'catalogue_vente' => $produit->produit ? ['id' => $produit->produit->id, 'nom' => $produit->produit->nom_produit, 'quantite_stock' => (int) $produit->produit->quantite_stock] : null,
             'par_lieu' => $parLieu,
             'unites' => $unites->map(fn ($u) => self::uniteCourte($u, $droits)),
@@ -282,6 +290,32 @@ class StockProduitController extends StockBaseController
             'vente' => $vente,
             'transfert_en_cours' => $transfertEnCours?->transfert ? ['id' => $transfertEnCours->transfert->id, 'numero' => $transfertEnCours->transfert->numero] : null,
         ]);
+    }
+
+    /**
+     * Produit repris du catalogue sans entrée de stock : fournisseur et prix connus
+     * par le catalogue (prix fournisseur = `prix` seulement quand un prix de vente
+     * Ordi'Space distinct est fixé ; sinon inconnu).
+     */
+    private static function referenceCatalogue(StockProduit $p): ?array
+    {
+        $c = $p->produit;
+        if (! $c) {
+            return null;
+        }
+
+        return [
+            'type_transaction' => $c->fournisseur_id ? StockConst::DEPOT_VENTE : StockConst::ACHAT_VENTE,
+            'fournisseur' => $c->fournisseur?->nom_entreprise,
+            'prix_vente' => (float) ($c->prix_vente ?? $c->prix),
+            'prix_achat' => $c->prix_vente !== null ? (float) $c->prix : null,
+        ];
+    }
+
+    /** Quantité vendable au catalogue qui ne correspond à aucune unité identifiée (publiée) du stock. */
+    private static function catalogueNonIdentifie(StockProduit $p, int $unitesPubliees): int
+    {
+        return $p->produit ? max(0, (int) $p->produit->quantite_stock - $unitesPubliees) : 0;
     }
 
     /** Recherche d'une unité par code scanné (n° fabricant ou revendeur). */

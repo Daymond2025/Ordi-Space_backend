@@ -286,7 +286,14 @@ class StockService
                     'fait_par' => $user->id,
                 ]);
             }
-            self::ajouterAuCatalogue($produit->fresh(), $unites->count());
+            // Stock déjà au catalogue lors de la reprise : les unités saisies l'identifient
+            // au lieu de s'y ajouter (le même appareil n'est pas compté deux fois).
+            $produit->refresh();
+            $absorbees = min($unites->count(), (int) $produit->quantite_catalogue_reprise);
+            if ($absorbees > 0) {
+                $produit->decrement('quantite_catalogue_reprise', $absorbees);
+            }
+            self::ajouterAuCatalogue($produit, $unites->count() - $absorbees);
 
             return $unites->count();
         });
