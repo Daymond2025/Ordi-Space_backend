@@ -345,4 +345,48 @@ class ModuleStockTest extends TestCase
         // Un admin sans l'espace « stock » n'entre pas.
         $this->en($this->creerAdminRestreint(['clients']))->getJson('/api/v1/admin/stock/moi')->assertForbidden();
     }
+
+    /** Tableau de bord enrichi : tendance, flux, préparation, alertes, meilleurs produits, valeur et dormants. */
+    public function test_le_tableau_de_bord_donne_la_vue_complete_du_gestionnaire(): void
+    {
+        $vendu = $this->produitOrdinateur();
+        $vendu->update(['seuil_alerte' => 5]);
+        $this->entreeValidee($vendu, 'achat_vente', ['TDB-1', 'TDB-2'], $this->entrepot);
+
+        $commande = $this->commandeValidee($vendu);
+        $sortie = StockSortie::where('commande_id', $commande->id)->firstOrFail();
+        $this->preparerEtRemettre($sortie, 'TDB-1', 1000);
+        $this->en($this->creerCoordinateur())->postJson("/api/v1/commandes/{$commande->id}/statut", ['statut_commande' => STATUT_COMMANDE_LIVREE])->assertOk();
+
+        $d = $this->en($this->dg)->getJson('/api/v1/admin/stock/tableau-de-bord')->assertOk()->json('data');
+
+        $this->assertSame(1, collect($d['tendance']['points'])->sum('colis'));
+        $this->assertEquals(150000, $d['tendance']['panier_moyen']);
+        $this->assertSame(2, $d['flux']['entrees']);
+        $this->assertSame(1, $d['flux']['livraisons']);
+        $this->assertSame(0, $d['preparation']['a_preparer']);
+        // Il reste 1 unité pour un seuil de 5 : stock faible, pas rupture.
+        $this->assertSame(1, $d['alertes']['stock_faible_total']);
+        $this->assertSame(1, $d['alertes']['stock_faible'][0]['disponible']);
+        $this->assertSame($vendu->id, $d['top_produits'][0]['id']);
+        $this->assertSame(1, $d['top_produits'][0]['unites']);
+        $this->assertSame(1, $d['valeur']['unites_en_garde']);
+        $this->assertEquals(150000, $d['valeur']['vente']);
+        $this->assertEquals(20000, $d['valeur']['marge_attendue']);
+        $this->assertSame(0, $d['dormants']['unites']);
+        $this->assertNotNull($d['dettes_fournisseurs']);
+
+        // Sans accès aux prix d'achat : ni valeur des dormants, ni marge attendue, ni dettes.
+        $responsable = $this->creerAdminRestreint(['stock']);
+        $this->en($this->dg)->putJson("/api/v1/admin/stock/parametres/acces/{$responsable->id}", ['role' => 'gestionnaire'])->assertOk();
+        $moi = $this->en($responsable)->getJson('/api/v1/admin/stock/moi')->json('data');
+        $vue = $this->en($responsable)->getJson('/api/v1/admin/stock/tableau-de-bord')->assertOk()->json('data');
+        if (! $moi['voit_marges']) {
+            $this->assertNull($vue['valeur']['marge_attendue']);
+            $this->assertNull($vue['dettes_fournisseurs']);
+        }
+        if (! $moi['voit_prix_achat']) {
+            $this->assertNull($vue['dormants']['valeur']);
+        }
+    }
 }

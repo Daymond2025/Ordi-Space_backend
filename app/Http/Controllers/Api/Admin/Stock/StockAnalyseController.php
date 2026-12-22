@@ -116,6 +116,8 @@ class StockAnalyseController extends StockBaseController
             ->when($lieux, fn ($q) => $q->where(fn ($w) => $w->whereIn('lieu_depart_id', $lieux)->orWhereIn('lieu_arrivee_id', $lieux)))
             ->orderByDesc('id')->limit(10)->get();
 
+        $enrichi = $this->blocsTableauDeBord($droits, $debut, $fin, $lieux, $colis, $precedent);
+
         return $this->success([
             'cartes' => [
                 'stock_propre' => $droits->voitPrixAchat() ? $this->valeurStock(StockConst::ACHAT_VENTE, $lieux) : ['valeur' => null, 'unites' => $this->valeurStock(StockConst::ACHAT_VENTE, $lieux)['unites']],
@@ -132,7 +134,121 @@ class StockAnalyseController extends StockBaseController
             'par_lieu' => $parLieu,
             'a_traiter' => $aTraiter,
             'derniers_mouvements' => $derniers->map(fn ($m) => self::mouvementLigne($m, $droits)),
-        ]);
+        ] + $enrichi);
+    }
+
+    /**
+     * Blocs complémentaires du tableau de bord : tendance des ventes, flux de la
+     * période, préparation en cours, alertes de stock, meilleurs produits,
+     * répartition par catégorie, stock dormant, valeur de vente et dettes.
+     */
+    private function blocsTableauDeBord(\App\Services\Stock\StockDroits $droits, Carbon $debut, Carbon $fin, ?array $lieux, $colis, $precedent): array
+    {
+        $prix = $droits->voitPrixAchat();
+        $listeColis = (clone $colis)->with('stockProduit')->get(['id', 'stock_produit_id', 'prix_vente', 'marge_reelle', 'date_livraison']);
+
+        // Tendance : par jour, ou par semaine au-delà de 62 jours (comme les statistiques).
+        $parSemaine = $debut->diffInDays($fin) > 62;
+        $groupes = $listeColis->groupBy(fn ($c) => $parSemaine ? $c->date_livraison->copy()->startOfWeek()->toDateString() : $c->date_livraison->toDateString());
+        $points = [];
+        $curseur = $parSemaine ? $debut->copy()->startOfWeek() : $debut->copy()->startOfDay();
+        for ($i = 0; $curseur->lte($fin) && $i < 400; $i++) {
+            $cle = $curseur->toDateString();
+            $g = $groupes->get($cle, collect());
+            $points[] = ['date' => $cle, 'colis' => $g->count(), 'chiffre_affaires' => (float) $g->sum('prix_vente')];
+            $parSemaine ? $curseur->addWeek() : $curseur->addDay();
+        }
+        $caPrecedent = (float) (clone $precedent)->sum('prix_vente');
+        $ca = (float) $listeColis->sum('prix_vente');
+
+        // Flux de la période (quantités par type de mouvement).
+        $mouvements = StockMouvement::whereBetween('created_at', [$debut, $fin])
+            ->when($lieux, fn ($q) => $q->where(fn ($w) => $w->whereIn('lieu_depart_id', $lieux)->orWhereIn('lieu_arrivee_id', $lieux)))
+            ->selectRaw('type, SUM(quantite) as total')->groupBy('type')->pluck('total', 'type');
+        $somme = fn (array $types) => (int) collect($types)->sum(fn ($t) => (int) ($mouvements[$t] ?? 0));
+
+        // Disponibilités par produit → ruptures et stock faible.
+        $dispos = StockUnite::where('statut', StockConst::U_EN_STOCK)->when($lieux, fn ($q) => $q->whereIn('lieu_id', $lieux))
+            ->selectRaw('stock_produit_id, COUNT(*) as n')->groupBy('stock_produit_id')->pluck('n', 'stock_produit_id');
+        $produitCarte = fn (StockProduit $p) => ['id' => $p->id, 'nom' => $p->nom, 'photo_url' => $p->photo_url, 'disponible' => (int) ($dispos[$p->id] ?? 0), 'seuil_alerte' => (int) $p->seuil_alerte];
+        $faibles = StockProduit::where('seuil_alerte', '>', 0)->whereIn('id', $dispos->keys())->get()
+            ->filter(fn ($p) => ($dispos[$p->id] ?? 0) > 0 && ($dispos[$p->id] ?? 0) <= $p->seuil_alerte)
+            ->sortBy(fn ($p) => $dispos[$p->id] ?? 0)->values();
+        $ruptures = $this->ruptures($lieux);
+
+        // Meilleurs produits de la période (chiffre d'affaires).
+        $top = $listeColis->groupBy('stock_produit_id')->map(function ($g) use ($droits) {
+            $p = $g->first()->stockProduit;
+            $connus = $g->whereNotNull('marge_reelle');
+
+            return [
+                'id' => $p?->id, 'nom' => $p?->nom, 'photo_url' => $p?->photo_url, 'unites' => $g->count(),
+                'chiffre_affaires' => (float) $g->sum('prix_vente'),
+                'marge' => $droits->voitMarges() && $connus->isNotEmpty() ? (float) $connus->sum('marge_reelle') : null,
+            ];
+        })->sortByDesc('chiffre_affaires')->take(5)->values();
+
+        // Stock sous la garde d'Ordi'Space : valeur de vente, répartition par catégorie.
+        $enGarde = StockUnite::with('stockProduit.categorie')->whereIn('statut', StockConst::U_EN_GARDE)
+            ->when($lieux, fn ($q) => $q->whereIn('lieu_id', $lieux))
+            ->get(['id', 'stock_produit_id', 'prix_achat', 'prix_vente', 'statut', 'date_entree']);
+        $valeurVente = (float) $enGarde->sum('prix_vente');
+        $valeurAchat = (float) $enGarde->whereNotNull('prix_achat')->sum('prix_achat');
+        $avecAchat = $enGarde->whereNotNull('prix_achat');
+        $categories = $enGarde->groupBy(fn ($u) => $u->stockProduit?->categorie?->nom_categorie ?? 'Sans catégorie')
+            ->map(fn ($g, $nom) => ['categorie' => $nom, 'unites' => $g->count(), 'valeur' => $prix ? (float) $g->sum('prix_achat') : null])
+            ->sortByDesc('unites')->take(6)->values();
+
+        // Dormants : en stock depuis plus de N jours, sans vente récente du modèle.
+        $jours = (int) StockConst::reglage('stock_duree_dormant_j');
+        $vendusRecemment = StockColis::where('date_livraison', '>=', now()->subDays($jours))->distinct()->pluck('stock_produit_id')->flip();
+        $dormants = $enGarde->filter(fn ($u) => in_array($u->statut, StockConst::U_PHYSIQUES, true)
+            && $u->date_entree && $u->date_entree->lte(now()->subDays($jours)) && ! $vendusRecemment->has($u->stock_produit_id));
+
+        return [
+            'tendance' => [
+                'granularite' => $parSemaine ? 'semaine' : 'jour',
+                'points' => $points,
+                'variation_ca_pct' => $caPrecedent > 0 ? round(($ca - $caPrecedent) / $caPrecedent * 100, 1) : null,
+                'panier_moyen' => $listeColis->count() ? round($ca / $listeColis->count()) : null,
+            ],
+            'flux' => [
+                'entrees' => $somme([StockConst::M_ENTREE]),
+                'transferts' => $somme([StockConst::M_TRANSFERT_DEPART]),
+                'livraisons' => $somme([StockConst::M_LIVRAISON]),
+                'retours_clients' => $somme([StockConst::M_RETOUR_CLIENT]),
+                'echecs_livraison' => $somme([StockConst::M_ECHEC_LIVRAISON]),
+                'pertes' => $somme([StockConst::M_CASSE, StockConst::M_PERTE, StockConst::M_VOL, StockConst::M_CORRECTION_MOINS]),
+            ],
+            'preparation' => [
+                'a_preparer' => StockSortie::where('statut', 'a_preparer')->when($lieux, fn ($q) => $q->whereIn('lieu_id', $lieux))->count(),
+                'prete' => StockSortie::where('statut', 'prete')->when($lieux, fn ($q) => $q->whereIn('lieu_id', $lieux))->count(),
+                'chez_livreur' => StockSortie::where('statut', 'chez_livreur')->when($lieux, fn ($q) => $q->whereIn('lieu_id', $lieux))->count(),
+                'retours_a_confirmer' => StockSortie::where('statut', 'echouee')->where('retour_confirme', false)->when($lieux, fn ($q) => $q->whereIn('lieu_id', $lieux))->count(),
+                'transferts_en_transit' => StockTransfert::where('statut', 'en_transit')
+                    ->when($lieux, fn ($q) => $q->where(fn ($w) => $w->whereIn('lieu_depart_id', $lieux)->orWhereIn('lieu_arrivee_id', $lieux)))->count(),
+            ],
+            'alertes' => [
+                'ruptures' => $ruptures->take(6)->map($produitCarte)->values(),
+                'ruptures_total' => $ruptures->count(),
+                'stock_faible' => $faibles->take(6)->map($produitCarte)->values(),
+                'stock_faible_total' => $faibles->count(),
+            ],
+            'top_produits' => $top,
+            'categories' => $categories,
+            'valeur' => [
+                'unites_en_garde' => $enGarde->count(),
+                'vente' => $valeurVente,
+                // Marge attendue : uniquement sur les unités dont le prix d'achat est connu.
+                'marge_attendue' => $droits->voitMarges() && $avecAchat->isNotEmpty() ? (float) $avecAchat->sum('prix_vente') - $valeurAchat : null,
+            ],
+            'dormants' => [
+                'seuil_jours' => $jours,
+                'unites' => $dormants->count(),
+                'valeur' => $prix ? (float) $dormants->sum('prix_achat') : null,
+            ],
+            'dettes_fournisseurs' => $droits->voitMarges() ? (float) StockDetteFournisseur::where('statut', 'due')->sum('montant') : null,
+        ];
     }
 
     /** Produits en rupture (disponible = 0), hors produits uniquement en sous-traitance. */
