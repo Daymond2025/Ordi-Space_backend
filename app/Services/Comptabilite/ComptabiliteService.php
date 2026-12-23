@@ -24,7 +24,6 @@ use App\Models\TransactionPortefeuilleFournisseur;
 use App\Models\User;
 use App\Models\VenteBoutique;
 use App\Services\PortefeuilleCommissions;
-use App\Services\Stock\StockConst;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 
@@ -43,10 +42,12 @@ use Illuminate\Support\Collection;
  *
  * Choix pour ne jamais compter deux fois :
  *  - la part du fournisseur est celle réellement créditée sur son portefeuille
- *    (les dettes « vente dépôt / sous-traitance » du module stock reprennent
- *    la même somme et sont ignorées) ;
- *  - le coût d'achat du stock propre ne vaut que pour les produits publiés
- *    par Ordi'Space (sans fournisseur), donc sans part fournisseur ;
+ *    quand le produit du catalogue lui est relié (la dette « vente dépôt /
+ *    sous-traitance » du module stock reprend alors la même somme et est ignorée) ;
+ *  - pour un produit publié par Ordi'Space (sans fournisseur au catalogue), le
+ *    coût est le prix fournisseur relevé par le module stock sur chaque colis,
+ *    quel que soit le circuit (achat ferme, dépôt-vente, sous-traitance) ;
+ *    la dette correspondante est suivie et réglée depuis la comptabilité ;
  *  - une remise réduit la vente ; le parrainage est une charge au moment où
  *    le parrain est crédité (son solde reste une dette envers lui) ;
  *  - commissions (commercial, Boutique) : imputées à leur vente, le jour de sa
@@ -73,7 +74,7 @@ class ComptabiliteService
         'remises' => ['Remises accordées aux clients', self::CHARGE],
         'frais_livraison' => ['Frais de livraison facturés', self::PRODUIT],
         'part_fournisseurs' => ['Part reversée aux fournisseurs', self::CHARGE],
-        'cout_achat' => ['Coût d’achat du stock Ordi’Space vendu', self::CHARGE],
+        'cout_achat' => ['Coût fournisseur des appareils du stock vendus', self::CHARGE],
         'cout_livraisons' => ['Livraisons reversées aux livreurs', self::CHARGE],
         'frais_stock' => ['Frais d’approche et courses échouées du stock', self::CHARGE],
         'cessions_partenaires' => ['Ventes aux partenaires (prix de cession)', self::PRODUIT],
@@ -95,6 +96,7 @@ class ComptabiliteService
         'encaissement_partenaires' => ['Paiements des partenaires', self::ENCAISSEMENT],
         'encaissement_commissions_externes' => ['Commissions externes réglées par les fournisseurs', self::ENCAISSEMENT],
         'paiement_fournisseurs' => ['Paiements aux fournisseurs', self::DECAISSEMENT],
+        'paiement_fournisseurs_stock' => ['Règlements des fournisseurs du stock', self::DECAISSEMENT],
         'retraits_commerciaux' => ['Retraits des commerciaux', self::DECAISSEMENT],
         'retraits_apporteurs' => ['Retraits des apporteurs d’affaires', self::DECAISSEMENT],
         'retraits_recruteurs' => ['Retraits des recruteurs', self::DECAISSEMENT],
@@ -151,9 +153,9 @@ class ComptabiliteService
             ->selectRaw('commande_id, SUM(montant) as montant')
             ->groupBy('commande_id')->pluck('montant', 'commande_id');
 
-        // Coût d'achat : unités du stock propre (achat-vente) de produits publiés par Ordi'Space.
+        // Coût fournisseur des colis de produits publiés par Ordi'Space (sans fournisseur au
+        // catalogue, donc sans crédit de portefeuille) : achat ferme, dépôt-vente ou sous-traitance.
         $couts = StockColis::whereIn('stock_colis.commande_id', $ids)
-            ->where('stock_colis.type_transaction', StockConst::ACHAT_VENTE)
             ->whereNotNull('stock_colis.prix_achat')
             ->join('stock_produits', 'stock_produits.id', '=', 'stock_colis.stock_produit_id')
             ->leftJoin('produits', 'produits.id', '=', 'stock_produits.produit_id')
@@ -341,6 +343,14 @@ class ComptabiliteService
             ->each(fn ($a) => $ajouter('encaissement_acomptes', $a->date_paiement, (float) $a->montant, "Acompte commande #{$a->commande_id}", self::nom($a->commande?->client?->user), $a->commande_id));
 
         // ---- Trésorerie : décaissements.
+        StockDetteFournisseur::with('fournisseur:user_id,nom_entreprise')
+            ->where('statut', 'payee')->whereBetween('payee_le', [$debut, $fin])->get()
+            ->groupBy(fn ($d) => $d->fournisseur_id.'|'.$d->payee_le?->toIso8601String().'|'.$d->reference_paiement)
+            ->each(function ($g) use ($ajouter) {
+                $d = $g->first();
+                $libelle = 'Règlement fournisseur du stock'.($g->count() > 1 ? " ({$g->count()} dettes)" : '').($d->mode_paiement ? " — {$d->mode_paiement}" : '');
+                $ajouter('paiement_fournisseurs_stock', $d->payee_le, (float) $g->sum('montant'), $libelle, $d->fournisseur?->nom_entreprise, $g->count() === 1 ? $d->commande_id : null, $d->reference_paiement);
+            });
         TransactionPortefeuilleFournisseur::with('fournisseur:user_id,nom_entreprise')
             ->where('type', TYPE_TRANSACTION_PORTEFEUILLE_DEBIT)->whereBetween('date_transaction', [$debut, $fin])->get()
             ->each(fn ($t) => $ajouter('paiement_fournisseurs', $t->date_transaction, (float) $t->montant, $t->motif ?: 'Paiement fournisseur', $t->fournisseur?->nom_entreprise, null, $t->reference_paiement));
@@ -484,7 +494,7 @@ class ComptabiliteService
 
         $clients = (float) Client::sum('solde_portefeuille');
 
-        $achatsStock = StockDetteFournisseur::with('fournisseur:user_id,nom_entreprise')->where('origine', 'achat')->where('statut', 'due')->get()
+        $achatsStock = StockDetteFournisseur::with('fournisseur:user_id,nom_entreprise')->horsPortefeuille()->where('statut', 'due')->get()
             ->groupBy('fournisseur_id')
             ->map(fn ($g) => ['id' => $g->first()->fournisseur_id, 'nom' => $g->first()->fournisseur?->nom_entreprise, 'montant' => round($g->sum('montant'), 2)])->values();
 
@@ -516,7 +526,7 @@ class ComptabiliteService
 
         $aPayer = [
             $bloc('fournisseurs', 'Fournisseurs (ventes à leur reverser)', $fournisseurs, 'Solde des portefeuilles fournisseurs : ventes livrées pas encore payées.'),
-            $bloc('achats_stock', 'Achats de stock à régler', $achatsStock, 'Entrées en achat-vente validées dans le module stock, pas encore réglées.'),
+            $bloc('achats_stock', 'Fournisseurs du stock (achats, dépôts, sous-traitance)', $achatsStock, 'Achats validés et ventes en dépôt-vente ou sous-traitance du module stock, pas encore réglés.'),
             $bloc('commerciaux', 'Commerciaux (commissions non retirées)', $commerciaux, 'Solde des portefeuilles des commerciaux, demandes de retrait en attente comprises.'),
             $bloc('apporteurs', 'Apporteurs d’affaires (commissions Boutique)', $livreurs, 'Commissions acquises non encore versées, demandes en attente comprises.'),
             $bloc('recruteurs', 'Recruteurs', $recruteurs, 'Soldes retirables et hebdomadaires des recruteurs.'),

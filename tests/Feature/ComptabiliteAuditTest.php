@@ -171,6 +171,56 @@ class ComptabiliteAuditTest extends TestCase
         $this->assertEquals($s['chiffres']['benefice'], $this->getJson('/api/v1/admin/comptabilite/ventes')->json('data.totaux.benefice'));
     }
 
+    public function test_vente_en_depot_vente_d_un_produit_ordispace_coute_et_se_regle(): void
+    {
+        // Produit publié depuis le stock (aucun fournisseur au catalogue), unité confiée en dépôt-vente.
+        $fournisseur = $this->creerFournisseur();
+        $produit = $this->creerProduitPhysique(['fournisseur_id' => null, 'prix' => 300000, 'prix_vente' => 350000]);
+        $commande = $this->venteLivree($produit, $this->creerCommercial());
+        $sp = StockProduit::create(['marque' => 'Dell', 'modele' => 'Latitude', 'etat' => 'neuf', 'produit_id' => $produit->id]);
+        StockColis::create([
+            'commande_id' => $commande->id, 'stock_produit_id' => $sp->id, 'circuit' => 'commercial_entrepot', 'type_transaction' => 'depot_vente',
+            'fournisseur_id' => $fournisseur->id, 'prix_vente' => 350000, 'prix_achat' => 300000, 'marge_reelle' => 0, 'date_livraison' => now(),
+        ]);
+        $dette = \App\Models\Stock\StockDetteFournisseur::create(['fournisseur_id' => $fournisseur->id, 'origine' => 'vente_depot', 'commande_id' => $commande->id, 'montant' => 300000]);
+
+        // La part du fournisseur est déduite du bénéfice et figure dans les dettes.
+        $s = $this->en($this->admin)->getJson('/api/v1/admin/comptabilite/synthese')->assertOk()->json('data');
+        $this->assertEquals(300000, $this->ligne($s['resultat'], 'cout_achat'));
+        $commission = (float) $commande->fresh()->commission_commercial;
+        $this->assertEquals(350000 - 300000 - $commission, $s['chiffres']['benefice']);
+        $this->assertEquals(300000, collect($s['engagements']['a_payer'])->firstWhere('cle', 'achats_stock')['montant']);
+        $this->getJson('/api/v1/admin/comptabilite/dettes-stock')->assertOk()
+            ->assertJsonPath('data.total', 300000)
+            ->assertJsonPath('data.fournisseurs.0.dettes.0.id', $dette->id);
+
+        // Règlement : la dette disparaît et le paiement sort de la trésorerie.
+        $this->postJson('/api/v1/admin/comptabilite/dettes-stock/regler', ['dette_ids' => [$dette->id], 'mode_paiement' => 'Wave', 'reference_paiement' => 'WV-123'])
+            ->assertOk()->assertJsonPath('data.montant', 300000);
+        $this->assertEquals(0, collect($this->getJson('/api/v1/admin/comptabilite/engagements')->json('data.a_payer'))->firstWhere('cle', 'achats_stock')['montant']);
+        $t = $this->getJson('/api/v1/admin/comptabilite/tresorerie')->json('data');
+        $this->assertEquals(300000, $this->ligne($t['lignes'], 'paiement_fournisseurs_stock'));
+        $this->getJson('/api/v1/admin/comptabilite/dettes-stock?statut=payee')->assertJsonPath('data.fournisseurs.0.dettes.0.reference_paiement', 'WV-123');
+
+        // Déjà réglée : refusée.
+        $this->postJson('/api/v1/admin/comptabilite/dettes-stock/regler', ['dette_ids' => [$dette->id], 'mode_paiement' => 'Wave'])->assertStatus(422);
+    }
+
+    public function test_une_vente_deja_au_portefeuille_du_fournisseur_ne_se_regle_pas_depuis_le_stock(): void
+    {
+        // Produit relié à son fournisseur au catalogue : sa part est créditée sur son portefeuille.
+        $produit = $this->creerProduitPhysique(['prix' => 200000, 'prix_vente' => 240000]);
+        $commande = $this->venteLivree($produit, $this->creerCommercial());
+        $dette = \App\Models\Stock\StockDetteFournisseur::create(['fournisseur_id' => $produit->fournisseur_id, 'origine' => 'vente_depot', 'commande_id' => $commande->id, 'montant' => 200000]);
+
+        $s = $this->en($this->admin)->getJson('/api/v1/admin/comptabilite/synthese')->json('data');
+        $this->assertEquals(200000, $this->ligne($s['resultat'], 'part_fournisseurs'));
+        $this->assertEquals(0, $this->ligne($s['resultat'], 'cout_achat'), 'Pas de double comptage avec le portefeuille.');
+        $this->assertEquals(0, collect($s['engagements']['a_payer'])->firstWhere('cle', 'achats_stock')['montant']);
+        $this->getJson('/api/v1/admin/comptabilite/dettes-stock')->assertJsonPath('data.total', 0);
+        $this->postJson('/api/v1/admin/comptabilite/dettes-stock/regler', ['dette_ids' => [$dette->id], 'mode_paiement' => 'Wave'])->assertStatus(422);
+    }
+
     public function test_le_solde_d_ouverture_reprend_l_argent_des_periodes_precedentes(): void
     {
         $commercial = $this->creerCommercial();

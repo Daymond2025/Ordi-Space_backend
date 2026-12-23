@@ -3,13 +3,16 @@
 namespace App\Http\Controllers\Api\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\Stock\StockDetteFournisseur;
 use App\Services\Comptabilite\ComptabiliteService as Compta;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Gestionnaire de comptabilité (espace « Finance » de l'Admin). Lecture
@@ -217,6 +220,81 @@ class ComptabiliteController extends Controller
     }
 
     // ------------------------------------------------------------- outils
+
+    /**
+     * Dettes fournisseurs du module stock (achats, dépôt-vente, sous-traitance)
+     * hors portefeuille fournisseur : à régler, ou déjà réglées.
+     */
+    public function dettesStock(Request $request): JsonResponse
+    {
+        $f = $request->validate(['statut' => ['nullable', Rule::in(['due', 'payee'])]]);
+        $statut = $f['statut'] ?? 'due';
+
+        $dettes = StockDetteFournisseur::with('fournisseur:user_id,nom_entreprise', 'entree:id,numero')
+            ->horsPortefeuille()->where('statut', $statut)
+            ->orderBy($statut === 'payee' ? 'payee_le' : 'created_at', $statut === 'payee' ? 'desc' : 'asc')
+            ->get();
+
+        $libelles = ['achat' => 'Achat de stock', 'vente_depot' => 'Vente en dépôt-vente', 'vente_sous_traitance' => 'Vente en sous-traitance'];
+
+        return $this->success([
+            'total' => round($dettes->sum('montant'), 2),
+            'fournisseurs' => $dettes->groupBy('fournisseur_id')->map(fn ($g) => [
+                'fournisseur_id' => $g->first()->fournisseur_id,
+                'nom' => $g->first()->fournisseur?->nom_entreprise ?? 'Fournisseur',
+                'total' => round($g->sum('montant'), 2),
+                'dettes' => $g->map(fn (StockDetteFournisseur $d) => [
+                    'id' => $d->id,
+                    'origine' => $d->origine,
+                    'libelle' => ($libelles[$d->origine] ?? $d->origine)
+                        .($d->entree?->numero ? " {$d->entree->numero}" : '')
+                        .($d->commande_id ? " — commande #{$d->commande_id}" : ''),
+                    'commande_id' => $d->commande_id,
+                    'montant' => (float) $d->montant,
+                    'date' => $d->created_at?->toIso8601String(),
+                    'payee_le' => $d->payee_le?->toIso8601String(),
+                    'mode_paiement' => $d->mode_paiement,
+                    'reference_paiement' => $d->reference_paiement,
+                ])->values(),
+            ])->sortByDesc('total')->values(),
+        ]);
+    }
+
+    /** Règle des dettes fournisseurs du stock : elles sortent des dettes et entrent en trésorerie. */
+    public function reglerDettesStock(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'dette_ids' => ['required', 'array', 'min:1'],
+            'dette_ids.*' => ['integer', 'distinct'],
+            'mode_paiement' => ['required', 'string', 'max:30'],
+            'reference_paiement' => ['nullable', 'string', 'max:100'],
+            'date_paiement' => ['nullable', 'date', 'before_or_equal:now'],
+        ]);
+
+        $reglees = DB::transaction(function () use ($data, $request) {
+            $dettes = StockDetteFournisseur::whereIn('id', $data['dette_ids'])->lockForUpdate()->get();
+            if ($dettes->count() !== count($data['dette_ids'])) {
+                throw ValidationException::withMessages(['dette_ids' => 'Une des dettes est introuvable.']);
+            }
+            if ($dettes->contains(fn ($d) => $d->statut !== 'due')) {
+                throw ValidationException::withMessages(['dette_ids' => 'Une des dettes est déjà réglée.']);
+            }
+            $horsPortefeuille = StockDetteFournisseur::whereIn('id', $data['dette_ids'])->horsPortefeuille()->count();
+            if ($horsPortefeuille !== $dettes->count()) {
+                throw ValidationException::withMessages(['dette_ids' => 'Une de ces ventes est déjà dans le portefeuille du fournisseur : réglez-la depuis sa fiche fournisseur.']);
+            }
+
+            $quand = isset($data['date_paiement']) ? Carbon::parse($data['date_paiement']) : now();
+            StockDetteFournisseur::whereIn('id', $data['dette_ids'])->update([
+                'statut' => 'payee', 'payee_le' => $quand, 'mode_paiement' => $data['mode_paiement'],
+                'reference_paiement' => $data['reference_paiement'] ?? null, 'payee_par' => $request->user()->id,
+            ]);
+
+            return $dettes;
+        });
+
+        return $this->success(['dettes_reglees' => $reglees->count(), 'montant' => round($reglees->sum('montant'), 2)]);
+    }
 
     /** @return array{0: Carbon, 1: Carbon} */
     private function periode(Request $request): array
