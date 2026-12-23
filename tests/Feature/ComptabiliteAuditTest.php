@@ -80,7 +80,7 @@ class ComptabiliteAuditTest extends TestCase
 
         // 3. Coûts relevés par le module stock sur la vente : course du livreur, point relais, frais d'approche.
         $lieu = StockLieu::create(['nom' => 'Relais Cocody', 'type' => 'point_relais', 'commission_type' => 'fixe', 'commission_valeur' => 3000]);
-        $sp = StockProduit::create(['marque' => 'HP', 'modele' => 'EliteBook', 'etat' => 'neuf', 'produit_id' => $laptop->id]);
+        $sp = StockProduit::where('produit_id', $laptop->id)->firstOrFail(); // fiche créée automatiquement à la publication
         StockSortie::create(['commande_id' => $commande->id, 'lieu_id' => $lieu->id, 'statut' => 'livree', 'frais_client' => $frais, 'cout_livreur' => 4000]);
         StockColis::create([
             'commande_id' => $commande->id, 'stock_produit_id' => $sp->id, 'circuit' => 'commercial_relais', 'type_transaction' => 'depot_vente',
@@ -177,11 +177,11 @@ class ComptabiliteAuditTest extends TestCase
         $fournisseur = $this->creerFournisseur();
         $produit = $this->creerProduitPhysique(['fournisseur_id' => null, 'prix' => 300000, 'prix_vente' => 350000]);
         $commande = $this->venteLivree($produit, $this->creerCommercial());
-        $sp = StockProduit::create(['marque' => 'Dell', 'modele' => 'Latitude', 'etat' => 'neuf', 'produit_id' => $produit->id]);
-        StockColis::create([
-            'commande_id' => $commande->id, 'stock_produit_id' => $sp->id, 'circuit' => 'commercial_entrepot', 'type_transaction' => 'depot_vente',
-            'fournisseur_id' => $fournisseur->id, 'prix_vente' => 350000, 'prix_achat' => 300000, 'marge_reelle' => 0, 'date_livraison' => now(),
-        ]);
+        // Fiche stock créée à la publication, colis créé à la livraison avec le prix fournisseur.
+        $sp = StockProduit::where('produit_id', $produit->id)->firstOrFail();
+        $colis = StockColis::where('commande_id', $commande->id)->where('stock_produit_id', $sp->id)->sole();
+        $this->assertEquals(300000, $colis->prix_achat);
+        $colis->update(['type_transaction' => 'depot_vente', 'fournisseur_id' => $fournisseur->id]);
         $dette = \App\Models\Stock\StockDetteFournisseur::create(['fournisseur_id' => $fournisseur->id, 'origine' => 'vente_depot', 'commande_id' => $commande->id, 'montant' => 300000]);
 
         // La part du fournisseur est déduite du bénéfice et figure dans les dettes.

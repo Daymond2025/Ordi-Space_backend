@@ -60,8 +60,11 @@ class ModuleStockRepriseTest extends TestCase
     public function test_apercu_puis_reprise_du_catalogue_et_des_ventes_livrees(): void
     {
         // Produit fournisseur avec un prix de vente Ordi'Space distinct (prix fournisseur connu).
-        $laptop = $this->creerProduitPhysique(['nom_produit' => 'HP EliteBook 840', 'marque' => 'HP', 'prix' => 400000, 'prix_vente' => 450000, 'quantite_stock' => 6]);
-        $numerique = $this->creerProduitPhysique(['nom_produit' => 'Office 2021', 'type_livraison' => TYPE_LIVRAISON_NUMERIQUE]);
+        // Produits « d'avant » la fiche stock automatique : créés sans déclencher les événements.
+        [$laptop, $numerique] = Produit::withoutEvents(fn () => [
+            $this->creerProduitPhysique(['nom_produit' => 'HP EliteBook 840', 'marque' => 'HP', 'prix' => 400000, 'prix_vente' => 450000, 'quantite_stock' => 6]),
+            $this->creerProduitPhysique(['nom_produit' => 'Office 2021', 'type_livraison' => TYPE_LIVRAISON_NUMERIQUE]),
+        ]);
         $this->venteLivree($laptop, 2);
 
         // Aperçu : rien n'est écrit.

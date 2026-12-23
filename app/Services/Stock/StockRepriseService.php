@@ -83,26 +83,7 @@ class StockRepriseService
         return DB::transaction(function () use ($user) {
             $crees = 0;
             foreach (self::produitsACreer() as $p) {
-                StockProduit::create([
-                    'categorie_id' => $p->categorie_id,
-                    'marque' => mb_substr(self::marque($p), 0, 60),
-                    'modele' => mb_substr(self::modele($p), 0, 150),
-                    'processeur' => self::court($p->processeur, 120),
-                    'memoire_ram' => self::court($p->memoire_ram, 40),
-                    'stockage' => self::court($p->stockage, 60),
-                    'ecran' => self::court($p->taille, 40),
-                    'etat' => self::etat($p->etat_produit),
-                    'suivi_serie' => self::suiviSerie($p),
-                    'garantie_mois' => (int) ($p->duree_garantie_mois ?? 0),
-                    'seuil_alerte' => 1,
-                    // Les images du catalogue sont sur le disque public : on réutilise la première.
-                    'photo' => IMAGE_PRODUIT_DISQUE === 'public' ? $p->images->sortBy('ordre_affichage')->first()?->getRawOriginal('url_image') : null,
-                    'produit_id' => $p->id,
-                    'catalogues' => ['commerciaux', 'livreurs', 'client', 'site'],
-                    'quantite_catalogue_reprise' => max(0, (int) $p->quantite_stock),
-                    'repris_le' => now(),
-                    'cree_par' => $user->id,
-                ]);
+                self::creerFiche($p, $user->id);
                 $crees++;
             }
 
@@ -120,6 +101,58 @@ class StockRepriseService
 
             return ['produits_crees' => $crees, 'colis_crees' => $colis];
         });
+    }
+
+    /**
+     * Fiche stock automatique : tout produit physique publié au catalogue
+     * (fournisseur, coordinateur, admin) reçoit sa fiche stock reliée, comme à
+     * la reprise. Sans unité saisie, le circuit des commandes ne change pas ;
+     * sa quantité au catalogue est mémorisée pour être absorbée par la première
+     * entrée (le même appareil n'est jamais compté deux fois).
+     * Idempotent : rien si le produit n'est pas éligible ou déjà relié.
+     */
+    public static function ficheAutomatique(int $produitId, ?int $auteurId = null): ?StockProduit
+    {
+        return DB::transaction(function () use ($produitId, $auteurId) {
+            $p = Produit::with('categorie:id,nom_categorie', 'images')->lockForUpdate()->find($produitId);
+            if (! $p || ! self::eligible($p) || StockProduit::where('produit_id', $p->id)->exists()) {
+                return null;
+            }
+
+            return self::creerFiche($p, $auteurId);
+        });
+    }
+
+    /** Produit physique validé, encore au catalogue. */
+    public static function eligible(Produit $p): bool
+    {
+        return $p->statut_produit === STATUT_PRODUIT_VALIDE
+            && $p->type_livraison !== TYPE_LIVRAISON_NUMERIQUE
+            && ! $p->trashed();
+    }
+
+    private static function creerFiche(Produit $p, ?int $auteurId): StockProduit
+    {
+        return StockProduit::create([
+            'categorie_id' => $p->categorie_id,
+            'marque' => mb_substr(self::marque($p), 0, 60),
+            'modele' => mb_substr(self::modele($p), 0, 150),
+            'processeur' => self::court($p->processeur, 120),
+            'memoire_ram' => self::court($p->memoire_ram, 40),
+            'stockage' => self::court($p->stockage, 60),
+            'ecran' => self::court($p->taille, 40),
+            'etat' => self::etat($p->etat_produit),
+            'suivi_serie' => self::suiviSerie($p),
+            'garantie_mois' => (int) ($p->duree_garantie_mois ?? 0),
+            'seuil_alerte' => 1,
+            // Les images du catalogue sont sur le disque public : on réutilise la première.
+            'photo' => IMAGE_PRODUIT_DISQUE === 'public' ? $p->images->sortBy('ordre_affichage')->first()?->getRawOriginal('url_image') : null,
+            'produit_id' => $p->id,
+            'catalogues' => ['commerciaux', 'livreurs', 'client', 'site'],
+            'quantite_catalogue_reprise' => max(0, (int) $p->quantite_stock),
+            'repris_le' => now(),
+            'cree_par' => $auteurId,
+        ]);
     }
 
     /**
