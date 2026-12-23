@@ -96,6 +96,29 @@ class ProduitValidationTest extends TestCase
         $this->assertEquals(750, $produit->commission_apporteur); // 25% de 3000
     }
 
+    public function test_le_coordinateur_fixe_la_commission_du_commercial_independant(): void
+    {
+        $coordinateur = $this->creerCoordinateur();
+        $produit = $this->creerProduitPhysique(['statut_produit' => STATUT_PRODUIT_EN_ATTENTE, 'prix' => 200000]);
+
+        // Barème utilisé pour la marge estimée : mêmes montants que le calcul réel.
+        $this->actingAs($coordinateur)->getJson('/api/v1/commissions-commerciaux/defaut')->assertOk()
+            ->assertJsonPath('data.commission_commercial_interne', 1000)
+            ->assertJsonPath('data.commission_commercial_independant', 2500);
+
+        $this->postJson("/api/v1/produits/{$produit->id}/publier", ['prix_vente' => 240000, 'commission_commercial_independant' => 4000])->assertOk();
+        $this->assertEquals(4000, $produit->fresh()->commission_commercial_independant);
+
+        // Modifiable après publication, et vidable (retour au montant par défaut).
+        $this->patchJson("/api/v1/produits/{$produit->id}/boutique", ['commission_commercial_independant' => 5000])->assertOk();
+        $this->assertEquals(5000, $produit->fresh()->commission_commercial_independant);
+        $this->patchJson("/api/v1/produits/{$produit->id}/boutique", ['commission_commercial_independant' => null])->assertOk();
+        $this->assertNull($produit->fresh()->commission_commercial_independant);
+
+        // Un fournisseur ne voit pas le barème.
+        $this->actingAs($this->creerFournisseur())->getJson('/api/v1/commissions-commerciaux/defaut')->assertForbidden();
+    }
+
     public function test_un_fournisseur_ne_peut_pas_publier(): void
     {
         $produit = $this->creerProduitPhysique(['statut_produit' => STATUT_PRODUIT_EN_ATTENTE]);

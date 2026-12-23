@@ -574,6 +574,19 @@ class ProduitController extends Controller
     }
 
     /**
+     * Commissions des commerciaux par produit vendu (réglages du module stock) :
+     * la marge estimée affichée à la publication utilise les mêmes montants que
+     * le calcul réel (CommissionCommercial).
+     */
+    public function commissionsParDefaut(): JsonResponse
+    {
+        return $this->success([
+            'commission_commercial_interne' => \App\Services\Stock\StockConst::reglage('stock_commission_interne'),
+            'commission_commercial_independant' => \App\Services\Stock\StockConst::reglage('stock_commission_independant'),
+        ]);
+    }
+
+    /**
      * Publication après négociation — fixe le prix de vente réel (distinct
      * du prix partenaire `prix`, jamais modifié ici) et la répartition de
      * commission, puis publie. Même acteurs/règle que valider() : coordinateur
@@ -585,7 +598,12 @@ class ProduitController extends Controller
 
         $data = $request->validate([
             'prix_vente' => ['required', 'numeric', 'min:0'],
+            // Ancien champ, plus utilisé par le calcul des commissions (voir CommissionCommercial) :
+            // encore accepté pour les anciennes versions de l'app Coordinateur.
             'commission_agent' => ['nullable', 'numeric', 'min:0'],
+            // Commission d'un commercial indépendant par produit vendu — vide = montant par défaut
+            // (réglage stock_commission_independant). Le commercial interne touche toujours le forfait.
+            'commission_commercial_independant' => ['nullable', 'numeric', 'min:0'],
             'commission_apporteur' => ['nullable', 'numeric', 'min:0'],
             // "Boutique" (Livreur) : prix de référence barré, réduction affichée
             // et état — facultatifs, absents = inchangés. Plus de commission de
@@ -610,6 +628,7 @@ class ProduitController extends Controller
                 'prix_vente' => $data['prix_vente'],
                 'commission_agent' => $data['commission_agent'] ?? 1000,
                 'commission_apporteur' => $data['commission_apporteur'] ?? round(($data['prix_vente'] - $produit->prix) * 0.25, 2),
+                'commission_commercial_independant' => $data['commission_commercial_independant'] ?? null,
                 'statut_produit' => STATUT_PRODUIT_VALIDE,
                 ...Arr::only($data, ['prix_barre', 'pourcentage_reduction', 'etat_produit']),
             ]);
@@ -698,6 +717,7 @@ class ProduitController extends Controller
             // n'importe quel autre changement (ex. le barème de livraison)
             // échouait dès que l'un des deux était resté vide.
             'commission_agent' => ['sometimes', 'nullable', 'numeric', 'min:0'],
+            'commission_commercial_independant' => ['sometimes', 'nullable', 'numeric', 'min:0'],
             'commission_apporteur' => ['sometimes', 'nullable', 'numeric', 'min:0'],
             'prix_barre' => ['sometimes', 'nullable', 'numeric', 'min:0'],
             'pourcentage_reduction' => ['sometimes', 'nullable', 'integer', 'min:0', 'max:100'],

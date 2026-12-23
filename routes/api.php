@@ -331,6 +331,8 @@ Route::prefix('v1')->group(function () {
             Route::delete('produits/{produit}', [ProduitController::class, 'destroy'])->middleware('permission:'.PERMISSION_PRODUITS_SUPPRIMER);
             Route::post('produits/{produit}/valider', [ProduitController::class, 'valider'])->middleware('permission:'.PERMISSION_PRODUITS_VALIDER);
             Route::post('produits/{produit}/publier', [ProduitController::class, 'publier'])->middleware('permission:'.PERMISSION_PRODUITS_VALIDER);
+            // Barème des commissions des commerciaux, pour la marge estimée à la publication.
+            Route::get('commissions-commerciaux/defaut', [ProduitController::class, 'commissionsParDefaut'])->middleware('permission:'.PERMISSION_PRODUITS_VALIDER);
             Route::patch('produits/{produit}/prix', [ProduitController::class, 'modifierPrix'])->middleware('permission:'.PERMISSION_PRODUITS_VALIDER);
             // "Paramètres boutique" d'un produit déjà publié (prix de vente, commissions, prix barré, réduction, état) — voir ProduitController::modifierBoutique().
             Route::patch('produits/{produit}/boutique', [ProduitController::class, 'modifierBoutique'])->middleware('permission:'.PERMISSION_PRODUITS_VALIDER);
