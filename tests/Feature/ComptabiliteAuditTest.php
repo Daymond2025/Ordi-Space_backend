@@ -1,0 +1,158 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Commande;
+use App\Models\Commercial;
+use App\Models\DemandeRetrait;
+use App\Models\Fournisseur;
+use App\Models\Paiement;
+use App\Models\Produit;
+use App\Models\Stock\StockColis;
+use App\Models\Stock\StockLieu;
+use App\Models\Stock\StockProduit;
+use App\Models\Stock\StockSortie;
+use App\Models\User;
+use Database\Seeders\DatabaseSeeder;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\Feature\Concerns\InteragitAvecApi;
+use Tests\TestCase;
+
+/**
+ * Audit de la comptabilité sur un scénario complet : chaque montant est
+ * vérifié au franc près, et les différentes vues (synthèse, détail par
+ * vente, journal, commissions, trésorerie) doivent donner les mêmes totaux.
+ */
+class ComptabiliteAuditTest extends TestCase
+{
+    use InteragitAvecApi, RefreshDatabase;
+
+    private User $admin;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->seed(DatabaseSeeder::class);
+        $this->admin = $this->creerAdmin();
+    }
+
+    private function en(User $user): static
+    {
+        $this->app['auth']->forgetGuards();
+
+        return $this->actingAs($user);
+    }
+
+    private function venteLivree(Produit $produit, User $commercial): Commande
+    {
+        $client = $this->creerClient();
+        $adresse = $this->creerAdresseAvecLocalite($client);
+        $id = $this->en($commercial)->postJson('/api/v1/commandes', [
+            'client_id' => $client->id, 'adresse_id' => $adresse->id,
+            'lignes' => [['produit_id' => $produit->id, 'quantite' => 1]],
+        ])->assertCreated()->json('data.id');
+        $this->en($this->admin)->patchJson("/api/v1/admin/commandes/{$id}/statut", ['statut_commande' => STATUT_COMMANDE_LIVREE])->assertOk();
+
+        return Commande::withoutGlobalScopes()->findOrFail($id);
+    }
+
+    private function ligne(array $lignes, string $cle): float
+    {
+        return (float) collect($lignes)->firstWhere('cle', $cle)['montant'];
+    }
+
+    public function test_scenario_complet_benefice_commissions_couts_et_soldes(): void
+    {
+        $commercial = $this->creerCommercial();
+        Commercial::where('user_id', $commercial->id)->update(['categorie_commercial' => CATEGORIE_COMMERCIAL_INTERNE]);
+        $laptop = $this->creerProduitPhysique(['prix' => 400000, 'prix_vente' => 450000]);
+
+        // 1. Vente livrée : commission au barème (1 000), puis l'admin la monte à 1 500 et la baisse à 700.
+        $commande = $this->venteLivree($laptop, $commercial);
+        $frais = (float) $commande->frais_livraison;
+        $this->en($this->admin)->patchJson("/api/v1/admin/commandes/{$commande->id}/commission", ['montant' => 1500])->assertOk();
+        $this->patchJson("/api/v1/admin/commandes/{$commande->id}/commission", ['montant' => 700])->assertOk();
+
+        // 2. Une autre vente livrée puis supprimée : sa commission est reprise, rien ne doit rester en charge.
+        $supprimee = $this->venteLivree($this->creerProduitPhysique(['prix' => 100000, 'prix_vente' => 120000]), $commercial);
+        $supprimee->forceFill(['commissions_fournisseurs_versees' => false])->saveQuietly(); // commande de test, fournisseur non payé
+        $this->en($this->admin)->deleteJson("/api/v1/admin/commandes/{$supprimee->id}", ['confirmation' => (string) $supprimee->id])->assertOk();
+
+        // 3. Coûts relevés par le module stock sur la vente : course du livreur, point relais, frais d'approche.
+        $lieu = StockLieu::create(['nom' => 'Relais Cocody', 'type' => 'point_relais', 'commission_type' => 'fixe', 'commission_valeur' => 3000]);
+        $sp = StockProduit::create(['marque' => 'HP', 'modele' => 'EliteBook', 'etat' => 'neuf', 'produit_id' => $laptop->id]);
+        StockSortie::create(['commande_id' => $commande->id, 'lieu_id' => $lieu->id, 'statut' => 'livree', 'frais_client' => $frais, 'cout_livreur' => 4000]);
+        StockColis::create([
+            'commande_id' => $commande->id, 'stock_produit_id' => $sp->id, 'circuit' => 'commercial_relais', 'type_transaction' => 'depot_vente',
+            'lieu_sortie_id' => $lieu->id, 'prix_vente' => 450000, 'prix_achat' => 400000, 'commission_commercial' => 700,
+            'commission_point_relais' => 3000, 'surcout_livraison' => 0, 'couts_anterieurs' => 2000, 'marge_reelle' => 0, 'date_livraison' => now(),
+        ]);
+
+        // 4. Trésorerie : le client paie, le fournisseur est payé, le commercial retire 200.
+        Paiement::create([
+            'commande_id' => $commande->id, 'montant' => $commande->montantNet(),
+            'mode_paiement' => MODE_PAIEMENT_MOBILE_MONEY, 'statut_paiement' => STATUT_PAIEMENT_CONFIRME, 'date_paiement' => now(),
+        ]);
+        Fournisseur::findOrFail($laptop->fournisseur_id)->debiterPortefeuille(400000, 'Paiement', $this->admin->id);
+        DemandeRetrait::create(['user_id' => $commercial->id, 'montant' => 200, 'operateur' => 'Wave', 'telephone' => '0700000000', 'statut' => STATUT_RETRAIT_VALIDE, 'traite_le' => now()]);
+        Commercial::where('user_id', $commercial->id)->first()->debiterPortefeuille(200, LIBELLE_RETRAIT_COMMERCIAL, null, null, null);
+
+        $beneficeAttendu = 450000 + $frais - 400000 - 4000 - 2000 - 700 - 3000;
+
+        // Synthèse (compte de résultat).
+        $s = $this->en($this->admin)->getJson('/api/v1/admin/comptabilite/synthese')->assertOk()->json('data');
+        $this->assertEquals(700, $this->ligne($s['resultat'], 'commissions_commerciaux'), 'Commission nette : 1 000 + 500 − 800, et la vente supprimée s\'annule.');
+        $this->assertEquals(4000, $this->ligne($s['resultat'], 'cout_livraisons'));
+        $this->assertEquals(2000, $this->ligne($s['resultat'], 'frais_stock'));
+        $this->assertEquals(3000, $this->ligne($s['resultat'], 'commissions_points_relais'));
+        $this->assertEquals(450000, $this->ligne($s['resultat'], 'ventes'));
+        $this->assertEquals($beneficeAttendu, $s['chiffres']['benefice']);
+        $this->assertEquals(450000 + $frais - 400000 - 4000 - 2000, $s['chiffres']['marge_ventes']);
+
+        // Détail par vente : même bénéfice, commission imputée à sa commande.
+        $v = $this->getJson('/api/v1/admin/comptabilite/ventes')->assertOk()->json('data');
+        $this->assertSame(1, $v['totaux']['commandes']);
+        $this->assertEquals(700, $v['liste']['data'][0]['commission_commercial']);
+        $this->assertEquals($beneficeAttendu, $v['liste']['data'][0]['benefice']);
+        $this->assertEquals($s['chiffres']['benefice'], $v['totaux']['benefice']);
+
+        // Journal : les ajustements sont libellés et rattachés, le retrait n'est pas une commission.
+        $j = $this->getJson('/api/v1/admin/comptabilite/journal?categorie=commissions_commerciaux&tout=1')->assertOk()->json('data.liste.data');
+        $this->assertEqualsCanonicalizing([1000, 500, -800, 1000, -1000], array_map('floatval', array_column($j, 'montant')));
+        $this->assertCount(2, array_filter($j, fn ($e) => str_contains($e['libelle'], 'par l’admin') && $e['commande_id'] === $commande->id));
+
+        // Commissions : gagné net 700, repris = baisse 800 + reprise 1 000, retiré 200.
+        $c = collect($this->getJson('/api/v1/admin/comptabilite/commissions')->json('data.beneficiaires'))->firstWhere('cle', 'commerciaux');
+        $this->assertEquals(700, $c['gagne']);
+        $this->assertEquals(1800, $c['repris']);
+        $this->assertEquals(200, $c['retire']);
+        $this->assertEquals(500, $c['solde'], 'Solde du portefeuille : 700 − 200.');
+
+        // Soldes courants : trésorerie après chaque mouvement, résultat cumulé = bénéfice.
+        $tout = $this->getJson('/api/v1/admin/comptabilite/journal?tout=1')->assertOk()->json('data');
+        $fluxNet = $commande->montantNet() - 400000 - 200;
+        $this->assertEquals(0, $tout['soldes']['tresorerie_ouverture']);
+        $this->assertEquals($fluxNet, $tout['soldes']['tresorerie_cloture']);
+        $lignes = collect($tout['liste']['data']);
+        $this->assertEquals($fluxNet, $lignes->firstWhere('solde_tresorerie', '!==', null)['solde_tresorerie'], 'La dernière opération porte le solde de clôture.');
+        $this->assertEquals($beneficeAttendu, $lignes->firstWhere('resultat_cumule', '!==', null)['resultat_cumule']);
+
+        $t = $this->getJson('/api/v1/admin/comptabilite/tresorerie')->assertOk()->json('data');
+        $this->assertEquals($fluxNet, $t['solde_cloture']);
+        $this->assertEquals($fluxNet, collect($t['points'])->last()['solde']);
+    }
+
+    public function test_le_solde_d_ouverture_reprend_l_argent_des_periodes_precedentes(): void
+    {
+        $commercial = $this->creerCommercial();
+        $commande = $this->venteLivree($this->creerProduitPhysique(['prix' => 100000]), $commercial);
+        Paiement::create([
+            'commande_id' => $commande->id, 'montant' => 50000,
+            'mode_paiement' => MODE_PAIEMENT_MOBILE_MONEY, 'statut_paiement' => STATUT_PAIEMENT_CONFIRME, 'date_paiement' => now()->subMonths(2),
+        ]);
+
+        $t = $this->en($this->admin)->getJson('/api/v1/admin/comptabilite/tresorerie')->assertOk()->json('data');
+        $this->assertEquals(50000, $t['solde_ouverture']);
+        $this->assertEquals(50000, $t['solde_cloture']);
+    }
+}

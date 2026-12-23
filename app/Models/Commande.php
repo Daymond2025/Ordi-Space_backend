@@ -505,11 +505,13 @@ class Commande extends Model
                 // commande_id laissé vide : la contrainte unique (commande_id, type)
                 // n'admet qu'un crédit et un débit par commande ; le numéro est dans le libellé.
                 $libelle = "Ajustement commission commande n°{$this->id}";
-                if ($ecart > 0) {
-                    $commercial->crediterPortefeuille($ecart, $libelle, null, $this->nomClientPourPortefeuille(), $this->localitePourPortefeuille());
-                } elseif ($ecart < 0) {
-                    $commercial->debiterPortefeuille(-$ecart, $libelle, null, $this->nomClientPourPortefeuille(), $this->localitePourPortefeuille());
-                }
+                $ecriture = match (true) {
+                    $ecart > 0 => $commercial->crediterPortefeuille($ecart, $libelle, null, $this->nomClientPourPortefeuille(), $this->localitePourPortefeuille()),
+                    $ecart < 0 => $commercial->debiterPortefeuille(-$ecart, $libelle, null, $this->nomClientPourPortefeuille(), $this->localitePourPortefeuille()),
+                    default => null,
+                };
+                // Rattachée à la commande pour la comptabilité (hors contrainte unique commande/type).
+                $ecriture?->forceFill(['commande_ajustee_id' => $this->id])->save();
             }
 
             $this->forceFill(['commission_commercial' => $montant, 'commission_commercial_manuelle' => true])->saveQuietly();

@@ -17,6 +17,7 @@ use App\Models\RecruteurWalletTransaction;
 use App\Models\RecruteurWithdrawalRequest;
 use App\Models\Stock\StockColis;
 use App\Models\Stock\StockDetteFournisseur;
+use App\Models\Stock\StockSortie;
 use App\Models\TransactionPortefeuille;
 use App\Models\TransactionPortefeuilleCommercial;
 use App\Models\TransactionPortefeuilleFournisseur;
@@ -47,7 +48,13 @@ use Illuminate\Support\Collection;
  *  - le coût d'achat du stock propre ne vaut que pour les produits publiés
  *    par Ordi'Space (sans fournisseur), donc sans part fournisseur ;
  *  - une remise réduit la vente ; le parrainage est une charge au moment où
- *    le parrain est crédité (son solde reste une dette envers lui).
+ *    le parrain est crédité (son solde reste une dette envers lui) ;
+ *  - commissions des commerciaux : tout mouvement de leur portefeuille sauf
+ *    les vrais retraits (crédit à la livraison, reprise après annulation,
+ *    ajustement de l'Admin), imputé à sa commande ;
+ *  - coûts relevés par le module stock sur chaque colis livré : course payée
+ *    au livreur (les frais facturés au client restent un revenu), commission
+ *    du point relais, frais d'approche et courses échouées de l'unité.
  */
 class ComptabiliteService
 {
@@ -63,10 +70,13 @@ class ComptabiliteService
         'frais_livraison' => ['Frais de livraison facturés', self::PRODUIT],
         'part_fournisseurs' => ['Part reversée aux fournisseurs', self::CHARGE],
         'cout_achat' => ['Coût d’achat du stock Ordi’Space vendu', self::CHARGE],
+        'cout_livraisons' => ['Courses payées aux livreurs', self::CHARGE],
+        'frais_stock' => ['Frais d’approche et courses échouées du stock', self::CHARGE],
         'cessions_partenaires' => ['Ventes aux partenaires (prix de cession)', self::PRODUIT],
         'commissions_externes' => ['Commissions sur les ventes externes des fournisseurs', self::PRODUIT],
         'garantix' => ['Abonnements Garantix', self::PRODUIT],
         'commissions_commerciaux' => ['Commissions des commerciaux', self::CHARGE],
+        'commissions_points_relais' => ['Commissions des points relais', self::CHARGE],
         'commissions_livreurs' => ['Commissions des apporteurs d’affaires (Boutique)', self::CHARGE],
         'remuneration_recruteurs' => ['Rémunération des recruteurs', self::CHARGE],
         'parrainage' => ['Récompenses de parrainage', self::CHARGE],
@@ -119,9 +129,18 @@ class ComptabiliteService
             ->selectRaw('commande_id, SUM(montant) as montant, SUM(COALESCE(commission_prelevee, 0)) as commission')
             ->groupBy('commande_id')->get()->keyBy('commande_id');
 
-        $commerciaux = TransactionPortefeuilleCommercial::whereIn('commande_id', $ids)
-            ->selectRaw("commande_id, SUM(CASE WHEN type = ? THEN montant ELSE -montant END) as montant", [TYPE_TRANSACTION_PORTEFEUILLE_CREDIT])
-            ->groupBy('commande_id')->pluck('montant', 'commande_id');
+        // Crédit, reprise et ajustements de l'Admin, imputés à leur commande.
+        $commerciaux = self::mouvementsCommissionsCommerciaux()
+            ->where(fn ($q) => $q->whereIn('commande_id', $ids)->orWhereIn('commande_ajustee_id', $ids))
+            ->selectRaw('COALESCE(commande_id, commande_ajustee_id) as cle, SUM(CASE WHEN type = ? THEN montant ELSE -montant END) as montant', [TYPE_TRANSACTION_PORTEFEUILLE_CREDIT])
+            ->groupByRaw('COALESCE(commande_id, commande_ajustee_id)')->pluck('montant', 'cle');
+
+        // Coûts relevés par le module stock sur les colis livrés et leur sortie.
+        $coutsColis = StockColis::whereIn('commande_id', $ids)
+            ->selectRaw('commande_id, SUM(COALESCE(commission_point_relais, 0)) as relais, SUM(COALESCE(couts_anterieurs, 0)) as frais')
+            ->groupBy('commande_id')->get()->keyBy('commande_id');
+        $coursesLivreurs = StockSortie::whereIn('commande_id', $ids)->where('statut', 'livree')->whereNotNull('cout_livreur')
+            ->selectRaw('commande_id, SUM(cout_livreur) as montant')->groupBy('commande_id')->pluck('montant', 'commande_id');
 
         $parrainages = TransactionPortefeuille::whereIn('commande_id', $ids)
             ->where('type', TYPE_TRANSACTION_PORTEFEUILLE_CREDIT)
@@ -138,7 +157,7 @@ class ComptabiliteService
             ->selectRaw('stock_colis.commande_id, SUM(stock_colis.prix_achat) as montant, COUNT(*) as unites')
             ->groupBy('stock_colis.commande_id')->get()->keyBy('commande_id');
 
-        return $commandes->map(function (Commande $c) use ($fournisseurs, $commerciaux, $parrainages, $couts) {
+        return $commandes->map(function (Commande $c) use ($fournisseurs, $commerciaux, $parrainages, $couts, $coutsColis, $coursesLivreurs) {
             $ventes = (float) $c->montant_total;
             $remise = (float) $c->montant_remise;
             $frais = (float) $c->frais_livraison;
@@ -154,6 +173,9 @@ class ComptabiliteService
             $commissionCommercial = max(0.0, (float) ($commerciaux[$c->id] ?? 0));
             $commissionLivreur = (float) ($c->venteBoutique?->commission ?? 0);
             $parrainage = (float) ($parrainages[$c->id] ?? 0);
+            $coutLivraison = round((float) ($coursesLivreurs[$c->id] ?? 0), 2);
+            $commissionRelais = round((float) ($coutsColis[$c->id]->relais ?? 0), 2);
+            $fraisStock = round((float) ($coutsColis[$c->id]->frais ?? 0), 2);
 
             // Unités de produits Ordi'Space vendues sans coût d'achat connu : le bénéfice est alors surestimé.
             $unitesPropres = $c->lignes->filter(fn ($l) => $l->produit && $l->produit->fournisseur_id === null)->sum('quantite');
@@ -178,7 +200,11 @@ class ComptabiliteService
                 'commission_commercial' => $commissionCommercial,
                 'commission_livreur' => $commissionLivreur,
                 'parrainage' => $parrainage,
-                'benefice' => round($ventes - $remise + $frais - $partFournisseurs - $coutAchat - $commissionCommercial - $commissionLivreur - $parrainage, 2),
+                'cout_livraison' => $coutLivraison,
+                'commission_point_relais' => $commissionRelais,
+                'frais_stock' => $fraisStock,
+                'benefice' => round($ventes - $remise + $frais - $partFournisseurs - $coutAchat - $coutLivraison - $fraisStock
+                    - $commissionCommercial - $commissionRelais - $commissionLivreur - $parrainage, 2),
                 'part_estimee' => $partEstimee,
                 'cout_inconnu' => $unitesPropres > $unitesAvecCout,
                 'montant_client' => $aPayer,
@@ -225,18 +251,28 @@ class ComptabiliteService
             $ajouter('frais_livraison', $v['date'], $v['frais_livraison'], "Livraison commande #$n", $v['client'], $n);
             $ajouter('part_fournisseurs', $v['date'], $v['part_fournisseurs'], "Part fournisseur commande #$n", null, $n);
             $ajouter('cout_achat', $v['date'], $v['cout_achat'], "Coût d’achat stock commande #$n", null, $n);
+            $ajouter('cout_livraisons', $v['date'], $v['cout_livraison'] ?? 0, "Course du livreur commande #$n", null, $n);
+            $ajouter('frais_stock', $v['date'], $v['frais_stock'] ?? 0, "Frais d’approche / courses échouées commande #$n", null, $n);
+            $ajouter('commissions_points_relais', $v['date'], $v['commission_point_relais'] ?? 0, "Commission point relais commande #$n", null, $n);
         }
 
         // ---- Résultat : commissions et récompenses, telles que réellement créditées
         // (mêmes montants que les portefeuilles ; une reprise après annulation vient en déduction).
-        TransactionPortefeuilleCommercial::with('commercial.user:id,nom,prenom')
+        // Tout mouvement de portefeuille commercial sauf les vrais retraits (trésorerie) :
+        // crédit à la livraison, reprise après annulation ou suppression, ajustement de l'Admin.
+        self::mouvementsCommissionsCommerciaux()->with('commercial.user:id,nom,prenom')
             ->whereBetween('date_transaction', [$debut, $fin])
-            ->where(fn ($q) => $q->where('type', TYPE_TRANSACTION_PORTEFEUILLE_CREDIT)->orWhereNotNull('commande_id'))
             ->get()
             ->each(function ($t) use ($ajouter) {
                 $credit = $t->type === TYPE_TRANSACTION_PORTEFEUILLE_CREDIT;
-                $libelle = $credit ? "Commission commande #{$t->commande_id}" : "Reprise de commission — commande #{$t->commande_id} annulée";
-                $ajouter('commissions_commerciaux', $t->date_transaction, $credit ? (float) $t->montant : -(float) $t->montant, $libelle, self::nom($t->commercial?->user), $t->commande_id);
+                $commandeId = $t->commande_id ?? $t->commande_ajustee_id;
+                $ref = $commandeId ? "commande #{$commandeId}" : 'commande supprimée';
+                $libelle = match (true) {
+                    $t->commande_ajustee_id !== null || str_starts_with((string) $t->libelle, 'Ajustement') => ($credit ? 'Hausse' : 'Baisse')." de commission par l’admin — {$ref}",
+                    $credit => "Commission {$ref}",
+                    default => "Reprise de commission — {$ref} annulée",
+                };
+                $ajouter('commissions_commerciaux', $t->date_transaction, $credit ? (float) $t->montant : -(float) $t->montant, $libelle, self::nom($t->commercial?->user), $commandeId);
             });
 
         VenteBoutique::with('livreur:id,nom,prenom', 'commande:id,date_validation,statut_commande')
@@ -322,9 +358,10 @@ class ComptabiliteService
         $tresorerie = collect(self::TRESORERIE)->map(fn ($d, $cle) => ['cle' => $cle, 'libelle' => $d[0], 'nature' => $d[1], 'montant' => $m($cle)])->values();
 
         $caNet = $m('ventes') - $m('remises') + $m('frais_livraison');
-        $margeVentes = $caNet - $m('part_fournisseurs') - $m('cout_achat');
+        // Coûts directs des ventes : fournisseurs, achat du stock, courses des livreurs, frais du stock.
+        $margeVentes = $caNet - $m('part_fournisseurs') - $m('cout_achat') - $m('cout_livraisons') - $m('frais_stock');
         $revenus = $margeVentes + $m('cessions_partenaires') + $m('commissions_externes') + $m('garantix');
-        $charges = $m('commissions_commerciaux') + $m('commissions_livreurs') + $m('remuneration_recruteurs') + $m('parrainage');
+        $charges = $m('commissions_commerciaux') + $m('commissions_points_relais') + $m('commissions_livreurs') + $m('remuneration_recruteurs') + $m('parrainage');
         $benefice = $revenus - $charges;
         $encaissements = $tresorerie->where('nature', self::ENCAISSEMENT)->sum('montant');
         $decaissements = $tresorerie->where('nature', self::DECAISSEMENT)->sum('montant');
@@ -350,6 +387,44 @@ class ComptabiliteService
                 'parts_estimees' => ['commandes' => $estimees->count(), 'montant' => round($estimees->sum('part_fournisseurs'), 2)],
             ],
         ];
+    }
+
+    /**
+     * Argent restant à la veille de $debut : tous les encaissements moins tous
+     * les décaissements enregistrés depuis le début de l'activité.
+     */
+    public static function soldeTresorerieAvant(Carbon $debut): float
+    {
+        $avant = $debut->copy()->subSecond();
+        $flux = self::ecritures(Carbon::create(2000, 1, 1), $avant, collect())
+            ->whereIn('nature', [self::ENCAISSEMENT, self::DECAISSEMENT]);
+
+        return round($flux->where('nature', self::ENCAISSEMENT)->sum('montant') - $flux->where('nature', self::DECAISSEMENT)->sum('montant'), 2);
+    }
+
+    /**
+     * Ajoute à chaque écriture le solde après elle, dans l'ordre chronologique :
+     * `solde_tresorerie` (argent disponible) pour les entrées/sorties d'argent,
+     * `resultat_cumule` (bénéfice de la période jusque-là) pour les produits/charges.
+     * L'ordre d'affichage (plus récent d'abord) est conservé.
+     */
+    public static function avecSoldesCourants(Collection $ecritures, float $ouverture): Collection
+    {
+        $tresorerie = $ouverture;
+        $resultat = 0.0;
+        $soldes = [];
+        foreach ($ecritures->sortBy([['date', 'asc'], ['id', 'desc']]) as $e) {
+            $signe = in_array($e['nature'], [self::PRODUIT, self::ENCAISSEMENT], true) ? 1 : -1;
+            if (in_array($e['nature'], [self::ENCAISSEMENT, self::DECAISSEMENT], true)) {
+                $tresorerie = round($tresorerie + $signe * $e['montant'], 2);
+                $soldes[$e['id']] = ['solde_tresorerie' => $tresorerie, 'resultat_cumule' => null];
+            } else {
+                $resultat = round($resultat + $signe * $e['montant'], 2);
+                $soldes[$e['id']] = ['solde_tresorerie' => null, 'resultat_cumule' => $resultat];
+            }
+        }
+
+        return $ecritures->map(fn ($e) => $e + $soldes[$e['id']])->values();
     }
 
     /** Bénéfice, revenus et flux mois par mois sur les 12 derniers mois (jusqu'à $fin). */
@@ -496,9 +571,10 @@ class ComptabiliteService
         $retireApporteurs = round($apporteurs->where('statut', STATUT_RETRAIT_VALIDE)->sum('montant'), 2);
         $attenteApporteurs = round($apporteurs->where('statut', STATUT_RETRAIT_EN_ATTENTE)->sum('montant'), 2);
 
-        $credits = TransactionPortefeuilleCommercial::whereBetween('date_transaction', [$debut, $fin]);
+        $credits = self::mouvementsCommissionsCommerciaux()->whereBetween('date_transaction', [$debut, $fin]);
         $commerciauxGagnes = (float) (clone $credits)->where('type', TYPE_TRANSACTION_PORTEFEUILLE_CREDIT)->sum('montant');
-        $commerciauxRepris = (float) (clone $credits)->where('type', TYPE_TRANSACTION_PORTEFEUILLE_DEBIT)->whereNotNull('commande_id')->sum('montant');
+        // Reprises (annulation, suppression) et baisses décidées par l'Admin.
+        $commerciauxRepris = (float) (clone $credits)->where('type', TYPE_TRANSACTION_PORTEFEUILLE_DEBIT)->sum('montant');
 
         $livreursGagnes = (float) VenteBoutique::whereHas('commande', fn ($q) => $q->whereIn('statut_commande', VenteBoutique::statutsCommandeAcquerantCommission())->whereBetween('date_validation', [$debut, $fin]))->sum('commission');
 
@@ -518,6 +594,18 @@ class ComptabiliteService
     }
 
     // ============================================================ outils
+
+    /**
+     * Mouvements de commission des commerciaux : tout leur portefeuille sauf les
+     * vrais retraits Mobile Money (décaissements, comptés en trésorerie).
+     * Une reprise garde ainsi sa place même si sa commande a été supprimée.
+     */
+    private static function mouvementsCommissionsCommerciaux(): \Illuminate\Database\Eloquent\Builder
+    {
+        return TransactionPortefeuilleCommercial::query()->where(fn ($q) => $q
+            ->where('type', TYPE_TRANSACTION_PORTEFEUILLE_CREDIT)
+            ->orWhere('libelle', '!=', LIBELLE_RETRAIT_COMMERCIAL));
+    }
 
     public static function nom(?object $user): ?string
     {

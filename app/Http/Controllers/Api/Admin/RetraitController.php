@@ -86,7 +86,7 @@ class RetraitController extends Controller
         // sans ce débit, "Mes paiements" ne refléterait jamais ce retrait.
         if ($retrait->user->type_utilisateur === ROLE_COMMERCIAL) {
             Commercial::where('user_id', $retrait->user_id)->first()
-                ?->debiterPortefeuille((float) $retrait->montant, 'Retrait effectué', null, null, null);
+                ?->debiterPortefeuille((float) $retrait->montant, LIBELLE_RETRAIT_COMMERCIAL, null, null, null);
         }
 
         $this->notifier($retrait, 'retrait_valide', 'Retrait effectué',

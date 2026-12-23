@@ -83,7 +83,9 @@ class ComptabiliteController extends Controller
                 'ventes' => $somme('ventes'), 'remise' => $somme('remise'), 'frais_livraison' => $somme('frais_livraison'),
                 'part_fournisseurs' => $somme('part_fournisseurs'), 'cout_achat' => $somme('cout_achat'),
                 'commission_commercial' => $somme('commission_commercial'), 'commission_livreur' => $somme('commission_livreur'),
-                'parrainage' => $somme('parrainage'), 'benefice' => $somme('benefice'), 'reste_a_encaisser' => $somme('reste_a_encaisser'),
+                'parrainage' => $somme('parrainage'), 'cout_livraison' => $somme('cout_livraison'),
+                'commission_point_relais' => $somme('commission_point_relais'), 'frais_stock' => $somme('frais_stock'),
+                'benefice' => $somme('benefice'), 'reste_a_encaisser' => $somme('reste_a_encaisser'),
             ],
             'liste' => $this->paginer($lignes->values(), $request),
         ]);
@@ -98,7 +100,11 @@ class ComptabiliteController extends Controller
             'categorie' => ['nullable', 'string', 'max:50'],
             'q' => ['nullable', 'string', 'max:100'],
         ]);
-        $lignes = Compta::ecritures($debut, $fin)
+        // Soldes courants calculés sur toutes les écritures de la période, avant filtres :
+        // trésorerie (argent disponible après chaque entrée/sortie, depuis le début de l'activité)
+        // et résultat cumulé de la période (bénéfice après chaque produit/charge).
+        $ouverture = Compta::soldeTresorerieAvant($debut);
+        $lignes = Compta::avecSoldesCourants(Compta::ecritures($debut, $fin), $ouverture)
             ->when($f['nature'] ?? null, fn ($c, $n) => $c->where('nature', $n))
             ->when($f['categorie'] ?? null, fn ($c, $k) => $c->where('categorie', $k))
             ->when($f['q'] ?? null, fn ($c, $q) => $c->filter(fn ($e) => self::contient($q, [$e['libelle'], $e['tiers'], $e['reference'], $e['commande_id'] ? '#'.$e['commande_id'] : null])))
@@ -112,6 +118,10 @@ class ComptabiliteController extends Controller
             'totaux' => [
                 'produits' => $somme(Compta::PRODUIT), 'charges' => $somme(Compta::CHARGE),
                 'encaissements' => $somme(Compta::ENCAISSEMENT), 'decaissements' => $somme(Compta::DECAISSEMENT),
+            ],
+            'soldes' => [
+                'tresorerie_ouverture' => $ouverture,
+                'tresorerie_cloture' => round($ouverture + $somme(Compta::ENCAISSEMENT) - $somme(Compta::DECAISSEMENT), 2),
             ],
             'liste' => $this->paginer($lignes, $request),
         ]);
@@ -148,6 +158,15 @@ class ComptabiliteController extends Controller
             array_shift($points);
         }
 
+        // Solde de trésorerie jour après jour, à partir de ce qui restait avant la période.
+        $ouverture = Compta::soldeTresorerieAvant($debut);
+        $courant = $ouverture;
+        foreach ($points as &$p) {
+            $courant = round($courant + $p['encaissements'] - $p['decaissements'], 2);
+            $p['solde'] = $courant;
+        }
+        unset($p);
+
         $engagements = Compta::engagements();
         $bloc = fn (string $c) => collect($engagements['a_recevoir'])->firstWhere('cle', $c);
 
@@ -157,6 +176,8 @@ class ComptabiliteController extends Controller
             'encaissements' => $totaux['chiffres']['encaissements'],
             'decaissements' => $totaux['chiffres']['decaissements'],
             'flux_net' => $totaux['chiffres']['flux_net'],
+            'solde_ouverture' => $ouverture,
+            'solde_cloture' => round($ouverture + $totaux['chiffres']['flux_net'], 2),
             'granularite' => $parJour ? 'jour' : 'mois',
             'points' => $points,
             'en_attente' => [

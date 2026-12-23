@@ -173,6 +173,9 @@ defined('PARRAINAGE_CODE_PREFIXE') || define('PARRAINAGE_CODE_PREFIXE', 'ACHAT')
 defined('PARRAINAGE_CODE_SUFFIXE') || define('PARRAINAGE_CODE_SUFFIXE', '2026');
 defined('TYPE_TRANSACTION_PORTEFEUILLE_CREDIT') || define('TYPE_TRANSACTION_PORTEFEUILLE_CREDIT', 'credit');
 defined('TYPE_TRANSACTION_PORTEFEUILLE_DEBIT') || define('TYPE_TRANSACTION_PORTEFEUILLE_DEBIT', 'debit');
+// Débit du portefeuille commercial pour un vrai retrait Mobile Money (Admin\RetraitController) :
+// la comptabilité le distingue ainsi des reprises et ajustements de commission.
+defined('LIBELLE_RETRAIT_COMMERCIAL') || define('LIBELLE_RETRAIT_COMMERCIAL', 'Retrait effectué');
 
 defined('STATUT_TRANSACTION_PORTEFEUILLE_EN_ATTENTE') || define('STATUT_TRANSACTION_PORTEFEUILLE_EN_ATTENTE', 'en_attente');
 defined('STATUT_TRANSACTION_PORTEFEUILLE_PAYE') || define('STATUT_TRANSACTION_PORTEFEUILLE_PAYE', 'paye');
