@@ -232,6 +232,8 @@ defined('ACTION_COMMANDE_STATUT_MODIFIE') || define('ACTION_COMMANDE_STATUT_MODI
 // suppression d'une commande pas encore traitée par son commercial.
 defined('ACTION_COMMANDE_MODIFIEE') || define('ACTION_COMMANDE_MODIFIEE', 'commande_modifiee');
 defined('ACTION_COMMANDE_SUPPRIMEE') || define('ACTION_COMMANDE_SUPPRIMEE', 'commande_supprimee');
+// Détail commande Admin : commission du commercial fixée à la main.
+defined('ACTION_COMMANDE_COMMISSION_MODIFIEE') || define('ACTION_COMMANDE_COMMISSION_MODIFIEE', 'commande_commission_modifiee');
 // Gestion de l'équipe commerciale par le coordinateur (écran Agent).
 defined('ACTION_COMMERCIAL_CREE') || define('ACTION_COMMERCIAL_CREE', 'commercial_cree');
 // Import d'une liste de clients (fichier CSV) par l'Admin de l'espace Clients.

@@ -788,6 +788,7 @@ Route::prefix('v1')->group(function () {
                 Route::get('confirmations', [AdminCommandeController::class, 'confirmations']);
                 Route::get('commandes/{commande}', [AdminCommandeController::class, 'show']);
                 Route::patch('commandes/{commande}/statut', [AdminCommandeController::class, 'changerStatut']);
+                Route::patch('commandes/{commande}/commission', [AdminCommandeController::class, 'modifierCommission']);
                 Route::delete('commandes/{commande}', [AdminCommandeController::class, 'supprimer'])->whereNumber('commande');
             });
 

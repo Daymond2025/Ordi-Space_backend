@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class Commande extends Model
 {
@@ -34,6 +35,7 @@ class Commande extends Model
             'montant_remise' => 'decimal:2',
             'frais_livraison' => 'decimal:2',
             'commission_commercial' => 'decimal:2',
+            'commission_commercial_manuelle' => 'boolean',
             'date_commande' => 'datetime',
             'date_validation' => 'datetime',
             'date_transmission' => 'datetime',
@@ -345,7 +347,10 @@ class Commande extends Model
                     return;
                 }
 
-                $montant = CommissionCommercial::calculer($this, $commercial);
+                // Montant fixé par l'Admin (détail commande) : jamais recalculé.
+                $montant = $this->commission_commercial_manuelle && $this->commission_commercial !== null
+                    ? (float) $this->commission_commercial
+                    : CommissionCommercial::calculer($this, $commercial);
                 $this->forceFill(['commission_commercial' => $montant])->saveQuietly();
 
                 if ($montant <= 0) {
@@ -402,12 +407,143 @@ class Commande extends Model
                     return;
                 }
 
-                $commercial->debiterPortefeuille((float) $credit->montant, 'Commande annulée', $this->id, $this->nomClientPourPortefeuille(), $this->localitePourPortefeuille());
+                // Montant réellement acquis : le crédit initial, corrigé des
+                // éventuels ajustements de l'Admin (voir modifierCommissionCommercial()).
+                $montant = $this->commission_commercial !== null ? (float) $this->commission_commercial : (float) $credit->montant;
+                if ($montant <= 0) {
+                    return;
+                }
+
+                $commercial->debiterPortefeuille($montant, 'Commande annulée', $this->id, $this->nomClientPourPortefeuille(), $this->localitePourPortefeuille());
             });
         } catch (\Illuminate\Database\QueryException $e) {
             if ($e->getCode() !== '23000') {
                 throw $e;
             }
+        }
+    }
+
+    /**
+     * Détail commande (Admin) : où en est la commission du commercial.
+     * - `montant` : montant figé (crédité ou fixé par l'Admin), sinon calculé ;
+     * - `calculee` : ce que donnerait le barème (par produit vendu) ;
+     * - `creditee` : déjà versée sur le portefeuille du commercial ;
+     * - `reprise` : reprise après annulation/suppression (plus modifiable).
+     */
+    public function etatCommissionCommercial(): array
+    {
+        $commercial = $this->commercial_id ? Commercial::where('user_id', $this->commercial_id)->first() : null;
+        $types = $this->commercial_id
+            ? TransactionPortefeuilleCommercial::where('commande_id', $this->id)->pluck('type')->all()
+            : [];
+        $creditee = in_array(TYPE_TRANSACTION_PORTEFEUILLE_CREDIT, $types, true);
+        $reprise = in_array(TYPE_TRANSACTION_PORTEFEUILLE_DEBIT, $types, true);
+
+        $raison = match (true) {
+            ! $commercial => 'Aucun commercial n\'est lié à cette commande.',
+            $commercial->estAgentIa() => 'La commande a été prise par l\'agent IA : pas de commission.',
+            $reprise => 'La commission a été reprise au commercial (commande annulée).',
+            default => null,
+        };
+
+        return [
+            'applicable' => $commercial !== null && ! $commercial->estAgentIa(),
+            'montant' => $commercial && ! $commercial->estAgentIa() ? CommissionCommercial::montant($this, $commercial) : 0.0,
+            'calculee' => $commercial && ! $commercial->estAgentIa() ? CommissionCommercial::calculer($this, $commercial) : 0.0,
+            'manuelle' => (bool) $this->commission_commercial_manuelle,
+            'creditee' => $creditee && ! $reprise,
+            'reprise' => $reprise,
+            'categorie_commercial' => $commercial?->categorie_commercial,
+            'solde_portefeuille' => $commercial ? (float) $commercial->solde_portefeuille : null,
+            'modifiable' => $raison === null,
+            'raison' => $raison,
+        ];
+    }
+
+    /**
+     * L'Admin fixe la commission du commercial pour cette commande.
+     * - Pas encore créditée : le montant est retenu et sera versé tel quel à
+     *   la livraison (ou tout de suite si la commande est déjà livrée).
+     * - Déjà créditée : le portefeuille du commercial est ajusté de la
+     *   différence (écriture « Ajustement commission », hors contrainte
+     *   unique commande/type) ; une baisse ne peut pas rendre le solde négatif.
+     * - Reprise (annulée) ou agent IA : refusé.
+     *
+     * @return float écart appliqué au portefeuille (0 si rien n'était encore crédité)
+     */
+    public function modifierCommissionCommercial(float $montant): float
+    {
+        $montant = round($montant, 2);
+        $etat = $this->etatCommissionCommercial();
+        if (! $etat['modifiable']) {
+            throw ValidationException::withMessages(['montant' => $etat['raison']]);
+        }
+
+        $this->loadMissing('client.user', 'livraison.adresse.localite');
+
+        $ecart = DB::transaction(function () use ($montant) {
+            $commercial = Commercial::where('user_id', $this->commercial_id)->lockForUpdate()->firstOrFail();
+            $types = TransactionPortefeuilleCommercial::where('commande_id', $this->id)->pluck('type')->all();
+            if (in_array(TYPE_TRANSACTION_PORTEFEUILLE_DEBIT, $types, true)) {
+                throw ValidationException::withMessages(['montant' => 'La commission a été reprise au commercial (commande annulée).']);
+            }
+
+            $ecart = 0.0;
+            if (in_array(TYPE_TRANSACTION_PORTEFEUILLE_CREDIT, $types, true)) {
+                $ancien = (float) ($this->commission_commercial ?? TransactionPortefeuilleCommercial::where('commande_id', $this->id)
+                    ->where('type', TYPE_TRANSACTION_PORTEFEUILLE_CREDIT)->value('montant'));
+                $ecart = round($montant - $ancien, 2);
+
+                if ($ecart < 0 && (float) $commercial->solde_portefeuille + $ecart < 0) {
+                    throw ValidationException::withMessages(['montant' => sprintf(
+                        'Le portefeuille du commercial (%s F) ne permet pas de lui reprendre %s F : il a déjà retiré cet argent.',
+                        number_format((float) $commercial->solde_portefeuille, 0, ',', ' '),
+                        number_format(-$ecart, 0, ',', ' '),
+                    )]);
+                }
+
+                // commande_id laissé vide : la contrainte unique (commande_id, type)
+                // n'admet qu'un crédit et un débit par commande ; le numéro est dans le libellé.
+                $libelle = "Ajustement commission commande n°{$this->id}";
+                if ($ecart > 0) {
+                    $commercial->crediterPortefeuille($ecart, $libelle, null, $this->nomClientPourPortefeuille(), $this->localitePourPortefeuille());
+                } elseif ($ecart < 0) {
+                    $commercial->debiterPortefeuille(-$ecart, $libelle, null, $this->nomClientPourPortefeuille(), $this->localitePourPortefeuille());
+                }
+            }
+
+            $this->forceFill(['commission_commercial' => $montant, 'commission_commercial_manuelle' => true])->saveQuietly();
+            $this->repartirCommissionSurColisStock($montant);
+
+            return $ecart;
+        });
+
+        // Déjà livrée mais rien n'avait été versé (commission à 0 au barème) :
+        // le montant fixé est crédité maintenant.
+        if ($this->statut_commande === STATUT_COMMISSION_COMMERCIAL_CREDITEE) {
+            $this->crediterCommissionCommercialSiEligible();
+        }
+
+        return $ecart;
+    }
+
+    /** Module Stock : la marge réelle des colis de la commande suit la nouvelle commission. */
+    private function repartirCommissionSurColisStock(float $total): void
+    {
+        $colis = \App\Models\Stock\StockColis::where('commande_id', $this->id)->orderBy('id')->get();
+        if ($colis->isEmpty()) {
+            return;
+        }
+
+        $part = floor($total / $colis->count() * 100) / 100;
+        foreach ($colis->values() as $i => $c) {
+            $nouvelle = $i === $colis->count() - 1 ? round($total - $part * ($colis->count() - 1), 2) : $part;
+            $ancienne = (float) ($c->commission_commercial ?? 0);
+            $c->commission_commercial = $nouvelle;
+            if ($c->marge_reelle !== null) {
+                $c->marge_reelle = round($c->marge_reelle - ($nouvelle - $ancienne), 2);
+            }
+            $c->save();
         }
     }
 

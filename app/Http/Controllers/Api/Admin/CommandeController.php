@@ -10,6 +10,7 @@ use App\Models\JournalAudit;
 use App\Models\Localite;
 use App\Models\Produit;
 use App\Models\User;
+use App\Services\NotificationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -239,12 +240,58 @@ class CommandeController extends Controller
         $commande->setAttribute('zone_livraison', $commande->livraison?->adresse?->libelleZone());
         $preuve = $commande->livraison?->preuve_livraison;
         $commande->setAttribute('preuve_livraison_url', $preuve ? Storage::disk(IMAGE_PRODUIT_DISQUE)->url($preuve) : null);
+        $commande->setAttribute('commission', $commande->etatCommissionCommercial());
         $commande->setAttribute('historique', JournalAudit::where('commande_id', $commande->id)
             ->with('acteur:id,nom,prenom,type_utilisateur')
             ->orderBy('date_heure')
             ->get(['id', 'action', 'details', 'date_heure', 'acteur_id']));
 
         return $this->success($commande);
+    }
+
+    /**
+     * Détail commande : l'Admin voit et corrige la commission du commercial.
+     * Le portefeuille du commercial est ajusté si elle était déjà créditée
+     * (voir Commande::modifierCommissionCommercial()) et il en est notifié.
+     */
+    public function modifierCommission(Request $request, Commande $commande): JsonResponse
+    {
+        $data = $request->validate([
+            'montant' => ['required', 'numeric', 'min:0', 'max:10000000'],
+            'motif' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $avant = $commande->etatCommissionCommercial()['montant'];
+        $ecart = $commande->modifierCommissionCommercial((float) $data['montant']);
+        $apres = (float) $commande->commission_commercial;
+        $motif = trim((string) ($data['motif'] ?? ''));
+        $f = fn (float $v) => number_format($v, 0, ',', ' ').' F';
+
+        JournalAudit::enregistrer(
+            $commande->client_id,
+            ACTION_COMMANDE_COMMISSION_MODIFIEE,
+            'commande',
+            "Commission du commercial sur la commande n°{$commande->id} : {$f($avant)} → {$f($apres)} (administrateur)."
+                .($motif !== '' ? " Motif : {$motif}." : ''),
+            commandeId: $commande->id,
+            donnees: ['commission_avant' => $avant, 'commission_apres' => $apres, 'ecart_portefeuille' => $ecart],
+        );
+
+        if ($avant !== $apres) {
+            $contenu = "Votre commission sur la commande n°{$commande->id} passe de {$f($avant)} à {$f($apres)}."
+                .($ecart > 0 ? " {$f($ecart)} ont été ajoutés à votre portefeuille." : '')
+                .($ecart < 0 ? " {$f(-$ecart)} ont été retirés de votre portefeuille." : '')
+                .($motif !== '' ? " Motif : {$motif}" : '');
+            NotificationService::notifier(
+                NotificationService::commercialDe($commande),
+                'commission_modifiee',
+                'Commission modifiée',
+                $contenu,
+                "/commande/{$commande->id}",
+            );
+        }
+
+        return $this->success(['commission' => $commande->fresh()->etatCommissionCommercial(), 'ecart_portefeuille' => $ecart]);
     }
 
     /**
