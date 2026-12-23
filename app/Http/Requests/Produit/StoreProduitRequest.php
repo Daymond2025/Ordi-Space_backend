@@ -83,6 +83,26 @@ class StoreProduitRequest extends FormRequest
             'frais_livraison' => ['nullable', 'array'],
             'frais_livraison.*.localite_id' => ['required_with:frais_livraison', 'exists:localites,id'],
             'frais_livraison.*.montant' => ['required_with:frais_livraison', 'numeric', 'min:0'],
+            // Création d'un produit d'Ordi'Space par l'admin : entrée de stock
+            // « achat-vente » générée avec le prix d'achat (`prix`) et la quantité
+            // (`quantite_stock`) — voir StockEntreeProduitService. Ignoré en modification.
+            'entree_stock' => ['nullable', 'array'],
+            'entree_stock.fournisseur_id' => ['required_with:entree_stock', 'integer', 'exists:fournisseurs,user_id'],
+            'entree_stock.lieu_id' => ['required_with:entree_stock', 'integer', Rule::exists('stock_lieux', 'id')->where('statut', 'actif')],
+            'entree_stock.frais_approche' => ['nullable', 'numeric', 'min:0'],
+            'entree_stock.reference_bon' => ['nullable', 'string', 'max:80'],
+            'entree_stock.numeros_serie' => ['nullable', 'array', 'max:500'],
+            'entree_stock.numeros_serie.*' => ['nullable', 'string', 'max:100'],
+            'bon_livraison_stock' => ['nullable', 'file', 'mimes:jpg,jpeg,png,pdf', 'max:10240'],
+        ];
+    }
+
+    public function messages(): array
+    {
+        return [
+            'entree_stock.fournisseur_id.required_with' => 'Le fournisseur d’achat est obligatoire pour l’entrée de stock.',
+            'entree_stock.lieu_id.required_with' => 'Le lieu de stockage est obligatoire pour l’entrée de stock.',
+            'entree_stock.lieu_id.exists' => 'Ce lieu de stockage n’existe pas ou n’est plus actif.',
         ];
     }
 

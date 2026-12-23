@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\Admin\Stock;
 use App\Models\Stock\StockEntree;
 use App\Models\Stock\StockProduit;
 use App\Services\Stock\StockConst;
+use App\Services\Stock\StockEntreeProduitService;
 use App\Services\Stock\StockService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -225,6 +226,8 @@ class StockEntreeController extends StockBaseController
             throw ValidationException::withMessages(['prix_vente' => ['Prix de vente inférieur au prix d’achat : confirmez la validation du DG.']]);
         }
         StockService::validerEntree($entree, $request->user());
+        // Entrée saisie à la création d'un produit d'Ordi'Space : publiée aussitôt sur ce produit.
+        StockEntreeProduitService::publierApresValidation($entree->refresh(), $request->user());
 
         return $this->success(['statut' => 'validee']);
     }

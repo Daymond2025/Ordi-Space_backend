@@ -18,7 +18,7 @@ class StockEntree extends Model
 {
     protected $table = 'stock_entrees';
 
-    protected $fillable = ['numero','fournisseur_id','type_transaction','lieu_id','date_reception','bon_livraison','reference_bon','statut','motif_refus','saisi_par','valide_par','envoyee_le','validee_le'];
+    protected $fillable = ['numero','fournisseur_id','type_transaction','lieu_id','produit_catalogue_id','date_reception','bon_livraison','reference_bon','statut','motif_refus','saisi_par','valide_par','envoyee_le','validee_le'];
 
     protected function casts(): array
     {

@@ -15,6 +15,7 @@ use App\Models\TransactionPortefeuilleFournisseur;
 use App\Models\ValidationProduit;
 use App\Services\FiltresCatalogue;
 use App\Services\NotificationAdminService;
+use App\Services\Stock\StockEntreeProduitService;
 use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\UploadedFile;
@@ -441,7 +442,7 @@ class ProduitController extends Controller
                 : ($estAutoPublie ? null : $request->user()->id);
 
             $produit = Produit::create([
-                ...$request->safe()->except(['images', 'frais_livraison', 'images_cadeaux', 'fournisseur_id']),
+                ...$request->safe()->except(['images', 'frais_livraison', 'images_cadeaux', 'fournisseur_id', 'entree_stock', 'bon_livraison_stock']),
                 'fournisseur_id' => $fournisseurId,
                 'statut_produit' => $estAutoPublie ? STATUT_PRODUIT_VALIDE : STATUT_PRODUIT_EN_ATTENTE,
                 'date_ajout' => now(),
@@ -450,6 +451,12 @@ class ProduitController extends Controller
             $this->stockerImages($produit, $request->file('images', []));
             $this->stockerImagesCadeaux($produit, $request->file('images_cadeaux', []));
             $this->stockerFraisLivraison($produit, $request->input('frais_livraison', []), estMiseAJour: false);
+
+            // Produit d'Ordi'Space : prix d'achat + lieu + quantité → entrée de stock (comptabilité et stock suivis).
+            if ($request->user()->type_utilisateur === ROLE_ADMINISTRATEUR && $request->filled('entree_stock')) {
+                $entree = StockEntreeProduitService::creer($produit, $request->validated('entree_stock'), $request->file('bon_livraison_stock'), $request->user());
+                $produit->setAttribute('entree_stock', ['id' => $entree->id, 'numero' => $entree->numero, 'statut' => $entree->statut]);
+            }
 
             return $produit;
         });
@@ -470,7 +477,7 @@ class ProduitController extends Controller
         $this->authorize('update', $produit);
 
         $produit->update([
-            ...$request->safe()->except(['images', 'frais_livraison', 'images_cadeaux']),
+            ...$request->safe()->except(['images', 'frais_livraison', 'images_cadeaux', 'entree_stock', 'bon_livraison_stock']),
             // Un produit corrigé après rejet repasse en file d'attente du coordinateur.
             'statut_produit' => $produit->statut_produit === STATUT_PRODUIT_REJETE ? STATUT_PRODUIT_CORRIGE : $produit->statut_produit,
         ]);
