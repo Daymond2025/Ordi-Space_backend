@@ -156,6 +156,9 @@ defined('TYPE_GARANTIE_ORDISPACE') || define('TYPE_GARANTIE_ORDISPACE', 'ordispa
 // --- Type de livraison PRODUIT (physique vs licence numérique) -----------
 defined('TYPE_LIVRAISON_PHYSIQUE') || define('TYPE_LIVRAISON_PHYSIQUE', 'physique');
 defined('TYPE_LIVRAISON_NUMERIQUE') || define('TYPE_LIVRAISON_NUMERIQUE', 'numerique');
+// Mode de vente d'un produit fournisseur (valeurs du module Stock, voir StockConst).
+defined('MODE_VENTE_DEPOT') || define('MODE_VENTE_DEPOT', 'depot_vente');
+defined('MODE_VENTE_SOUS_TRAITANCE') || define('MODE_VENTE_SOUS_TRAITANCE', 'sous_traitance');
 
 // --- GarantiX (abonnement de maintenance étendue, distinct de GARANTIE) --
 defined('STATUT_ABONNEMENT_GARANTIX_ACTIF') || define('STATUT_ABONNEMENT_GARANTIX_ACTIF', 'actif');

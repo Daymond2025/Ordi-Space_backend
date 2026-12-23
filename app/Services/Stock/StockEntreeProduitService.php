@@ -6,6 +6,8 @@ use App\Models\Produit;
 use App\Models\Stock\StockEntree;
 use App\Models\Stock\StockProduit;
 use App\Models\User;
+use App\Services\NotificationAdminService;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Validation\ValidationException;
 
@@ -68,30 +70,7 @@ class StockEntreeProduitService
             'saisi_par' => $user->id,
         ]);
 
-        $seriesCompletes = true;
-        if ($fiche->suivi_serie) {
-            // Un appareil suivi = une ligne, identifiée par son numéro de série.
-            for ($i = 0; $i < $quantite; $i++) {
-                $numero = StockConst::normaliserCode((string) ($numeros[$i] ?? '')) ?: null;
-                $seriesCompletes = $seriesCompletes && $numero !== null;
-                $entree->lignes()->create([
-                    'stock_produit_id' => $fiche->id,
-                    'numero_serie_fabricant' => $numero,
-                    'quantite' => 1,
-                    'prix_achat' => $prixAchat,
-                    'prix_vente' => $prixVente,
-                    'frais_approche' => $frais,
-                ]);
-            }
-        } else {
-            $entree->lignes()->create([
-                'stock_produit_id' => $fiche->id,
-                'quantite' => $quantite,
-                'prix_achat' => $prixAchat,
-                'prix_vente' => $prixVente,
-                'frais_approche' => $frais,
-            ]);
-        }
+        $seriesCompletes = self::creerLignes($entree, $fiche, $quantite, $prixAchat, $prixVente, $frais, $numeros);
 
         if ($entree->bon_livraison && $seriesCompletes) {
             $entree->load('lignes.stockProduit');
@@ -109,6 +88,86 @@ class StockEntreeProduitService
         }
 
         return $entree->refresh();
+    }
+
+    /**
+     * Produit fournisseur publié en dépôt-vente : prépare l'entrée « dépôt-vente »
+     * (brouillon, numéros déclarés par le fournisseur, lieu de dépôt choisi) que la
+     * gestionnaire contrôle à la réception puis envoie au DG. Tant qu'elle n'y a pas
+     * touché, elle suit les modifications du fournisseur ; repassé en sous-traitance,
+     * le brouillon est retiré. Aucune dette à la validation : le fournisseur est payé
+     * à la vente, par son portefeuille.
+     */
+    public static function synchroniserDepotFournisseur(int $produitId): ?StockEntree
+    {
+        return DB::transaction(function () use ($produitId) {
+            $p = Produit::lockForUpdate()->find($produitId);
+            $fiche = $p ? StockProduit::where('produit_id', $p->id)->first() : null;
+            if (! $p || ! $p->fournisseur_id || ! $fiche) {
+                return null;
+            }
+            $existante = StockEntree::where('produit_catalogue_id', $p->id)->where('type_transaction', StockConst::DEPOT_VENTE)->latest('id')->first();
+            $intacte = $existante && $existante->statut === 'brouillon' && $existante->saisi_par === null;
+            $enDepot = $p->mode_vente === MODE_VENTE_DEPOT && StockRepriseService::eligible($p) && (int) $p->quantite_stock >= 1;
+
+            if (! $enDepot) {
+                if ($intacte) {
+                    $existante->lignes()->delete();
+                    $existante->delete();
+                }
+
+                return null;
+            }
+            if ($existante && ! $intacte) {
+                return $existante; // déjà prise en main par la gestionnaire : on n'y touche plus
+            }
+
+            $entree = $existante ?? new StockEntree(['statut' => 'brouillon', 'type_transaction' => StockConst::DEPOT_VENTE, 'produit_catalogue_id' => $p->id]);
+            $entree->fill([
+                'fournisseur_id' => $p->fournisseur_id,
+                'lieu_id' => $p->lieu_depot_id,
+                'date_reception' => now()->toDateString(),
+            ])->save();
+
+            $entree->lignes()->delete();
+            self::creerLignes($entree, $fiche, (int) $p->quantite_stock, (float) $p->prix, (float) ($p->prix_vente ?: $p->prix), 0.0, $p->numeros_serie_depot ?? []);
+
+            if (! $existante) {
+                $nom = $p->nom_produit;
+                DB::afterCommit(fn () => rescue(fn () => NotificationAdminService::notifierTousLesAdmins(
+                    'depot_vente_a_receptionner',
+                    'Dépôt-vente à réceptionner',
+                    "« {$nom} » : {$p->quantite_stock} appareil(s) à réceptionner en dépôt-vente. Contrôlez-les dans Stock › Entrées (brouillon)."
+                ), report: false));
+            }
+
+            return $entree->refresh();
+        });
+    }
+
+    /** Un appareil suivi = une ligne avec son numéro ; sinon une ligne avec la quantité. Retourne vrai si tous les numéros sont fournis. */
+    private static function creerLignes(StockEntree $entree, StockProduit $fiche, int $quantite, float $prixAchat, float $prixVente, float $frais, array $numeros): bool
+    {
+        $numeros = array_values($numeros);
+        if (! $fiche->suivi_serie) {
+            $entree->lignes()->create([
+                'stock_produit_id' => $fiche->id, 'quantite' => $quantite,
+                'prix_achat' => $prixAchat, 'prix_vente' => $prixVente, 'frais_approche' => $frais,
+            ]);
+
+            return true;
+        }
+        $complets = true;
+        for ($i = 0; $i < $quantite; $i++) {
+            $numero = StockConst::normaliserCode((string) ($numeros[$i] ?? '')) ?: null;
+            $complets = $complets && $numero !== null;
+            $entree->lignes()->create([
+                'stock_produit_id' => $fiche->id, 'numero_serie_fabricant' => $numero, 'quantite' => 1,
+                'prix_achat' => $prixAchat, 'prix_vente' => $prixVente, 'frais_approche' => $frais,
+            ]);
+        }
+
+        return $complets;
     }
 
     /** Entrée issue de la création d'un produit : ses unités validées sont publiées sur ce produit. */

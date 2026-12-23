@@ -184,7 +184,7 @@ class StockRepriseService
                 'commande_id' => $commande->id,
                 'stock_produit_id' => $sp->id,
                 'circuit' => ($estCommercial ? 'commercial_' : 'direct_').'entrepot',
-                'type_transaction' => $catalogue?->fournisseur_id ? StockConst::DEPOT_VENTE : StockConst::ACHAT_VENTE,
+                'type_transaction' => $catalogue?->typeTransactionStock() ?? StockConst::ACHAT_VENTE,
                 'fournisseur_id' => $catalogue?->fournisseur_id,
                 'commercial_id' => $estCommercial ? $commande->commercial_id : null,
                 'lieu_sortie_id' => null,

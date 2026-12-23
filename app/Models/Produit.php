@@ -34,7 +34,11 @@ class Produit extends Model
         'systeme_exploitation', 'carte_graphique', 'couleur', 'cadeaux', 'contenu_pack', 'images_cadeaux', 'etat_produit',
         'prix_vente', 'commission_agent', 'commission_commercial_independant', 'commission_apporteur',
         'pourcentage_reduction', 'prix_barre', 'marque',
+        'mode_vente', 'numeros_serie_depot', 'lieu_depot_id',
     ];
+
+    /** Numéros de série déposés : jamais exposés par les routes publiques (voir ProduitController::show()). */
+    protected $hidden = ['numeros_serie_depot', 'lieu_depot_id'];
 
     /**
      * Filtres du catalogue : `marque` est normalisée (majuscules pour les marques
@@ -68,7 +72,23 @@ class Produit extends Model
             'est_booste' => 'boolean',
             'cadeaux' => 'array',
             'contenu_pack' => 'array',
+            'numeros_serie_depot' => 'array',
         ];
+    }
+
+    /**
+     * Type de transaction du module Stock : produit d'Ordi'Space = achat-vente ;
+     * produit fournisseur = son mode de vente (dépôt-vente ou sous-traitance).
+     */
+    public function typeTransactionStock(): string
+    {
+        if (! $this->fournisseur_id) {
+            return \App\Services\Stock\StockConst::ACHAT_VENTE;
+        }
+
+        return $this->mode_vente === \App\Services\Stock\StockConst::DEPOT_VENTE
+            ? \App\Services\Stock\StockConst::DEPOT_VENTE
+            : \App\Services\Stock\StockConst::SOUS_TRAITANCE;
     }
 
     /**

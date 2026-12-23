@@ -86,6 +86,12 @@ class StoreProduitRequest extends FormRequest
             // Création d'un produit d'Ordi'Space par l'admin : entrée de stock
             // « achat-vente » générée avec le prix d'achat (`prix`) et la quantité
             // (`quantite_stock`) — voir StockEntreeProduitService. Ignoré en modification.
+            // Mode de vente d'un produit fournisseur : dépôt-vente (appareils déposés
+            // chez Ordi'Space, numéros déclarés) ou sous-traitance (il garde le produit).
+            'mode_vente' => ['nullable', Rule::in([MODE_VENTE_DEPOT, MODE_VENTE_SOUS_TRAITANCE])],
+            'lieu_depot_id' => ['nullable', 'integer', Rule::exists('stock_lieux', 'id')->where('statut', 'actif')],
+            'numeros_serie_depot' => ['nullable', 'array', 'max:500'],
+            'numeros_serie_depot.*' => ['nullable', 'string', 'max:100'],
             'entree_stock' => ['nullable', 'array'],
             'entree_stock.fournisseur_id' => ['required_with:entree_stock', 'integer', 'exists:fournisseurs,user_id'],
             'entree_stock.lieu_id' => ['required_with:entree_stock', 'integer', Rule::exists('stock_lieux', 'id')->where('statut', 'actif')],
@@ -102,6 +108,7 @@ class StoreProduitRequest extends FormRequest
         return [
             'entree_stock.fournisseur_id.required_with' => 'Le fournisseur d’achat est obligatoire pour l’entrée de stock.',
             'entree_stock.lieu_id.required_with' => 'Le lieu de stockage est obligatoire pour l’entrée de stock.',
+            'lieu_depot_id.exists' => 'Ce lieu de dépôt n’existe pas ou n’est plus actif.',
             'entree_stock.lieu_id.exists' => 'Ce lieu de stockage n’existe pas ou n’est plus actif.',
         ];
     }
@@ -109,6 +116,12 @@ class StoreProduitRequest extends FormRequest
     public function withValidator(Validator $validator): void
     {
         $validator->after(function (Validator $validator) {
+            $numeros = collect($this->input('numeros_serie_depot', []))
+                ->map(fn ($n) => \App\Services\Stock\StockConst::normaliserCode((string) $n))->filter();
+            if ($numeros->count() !== $numeros->unique()->count()) {
+                $validator->errors()->add('numeros_serie_depot', 'Un même numéro de série est saisi deux fois.');
+            }
+
             $lignes = collect($this->input('frais_livraison', []));
             $localiteIds = $lignes->pluck('localite_id')->filter();
 

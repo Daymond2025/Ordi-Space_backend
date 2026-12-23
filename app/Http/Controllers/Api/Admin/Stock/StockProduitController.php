@@ -305,7 +305,7 @@ class StockProduitController extends StockBaseController
         }
 
         return [
-            'type_transaction' => $c->fournisseur_id ? StockConst::DEPOT_VENTE : StockConst::ACHAT_VENTE,
+            'type_transaction' => $c->typeTransactionStock(),
             'fournisseur' => $c->fournisseur?->nom_entreprise,
             'prix_vente' => (float) ($c->prix_vente ?? $c->prix),
             'prix_achat' => $c->prix_vente !== null ? (float) $c->prix : null,

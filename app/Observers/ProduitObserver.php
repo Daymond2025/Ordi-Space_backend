@@ -4,13 +4,15 @@ namespace App\Observers;
 
 use App\Models\Produit;
 use App\Services\NotificationService as N;
+use App\Services\Stock\StockEntreeProduitService;
 use App\Services\Stock\StockRepriseService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
 /**
  * - Fournisseur : son produit vient d'être validé ou refusé par la coordination.
- * - Module stock : un produit physique qui devient publié reçoit sa fiche stock.
+ * - Module stock : un produit physique qui devient publié reçoit sa fiche stock ;
+ *   en dépôt-vente, l'entrée de stock à réceptionner est préparée.
  */
 class ProduitObserver
 {
@@ -23,6 +25,8 @@ class ProduitObserver
     {
         if ($produit->wasChanged(['statut_produit', 'type_livraison'])) {
             $this->ficheStockSiPublie($produit);
+        } elseif ($produit->fournisseur_id && $produit->wasChanged(['mode_vente', 'numeros_serie_depot', 'lieu_depot_id', 'quantite_stock', 'prix', 'prix_vente'])) {
+            $this->depotVenteApresCommit($produit->id);
         }
 
         if (! $produit->wasChanged('statut_produit')) {
@@ -64,8 +68,21 @@ class ProduitObserver
         DB::afterCommit(function () use ($id, $auteur) {
             try {
                 StockRepriseService::ficheAutomatique($id, $auteur);
+                StockEntreeProduitService::synchroniserDepotFournisseur($id);
             } catch (\Throwable $e) {
                 Log::warning('Fiche stock automatique non créée', ['produit_id' => $id, 'erreur' => $e->getMessage()]);
+            }
+        });
+    }
+
+    /** Dépôt-vente : l'entrée en brouillon suit les déclarations du fournisseur (voir StockEntreeProduitService). */
+    private function depotVenteApresCommit(int $id): void
+    {
+        DB::afterCommit(function () use ($id) {
+            try {
+                StockEntreeProduitService::synchroniserDepotFournisseur($id);
+            } catch (\Throwable $e) {
+                Log::warning('Entrée dépôt-vente non synchronisée', ['produit_id' => $id, 'erreur' => $e->getMessage()]);
             }
         });
     }

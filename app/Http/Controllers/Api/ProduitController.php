@@ -377,6 +377,16 @@ class ProduitController extends Controller
         // doit être visible par le fournisseur propriétaire pour qu'il sache
         // quoi corriger — jamais exposé aux autres (mêmes règles que
         // $peutVoirNonValide ci-dessus).
+        // Dépôt-vente : numéros déclarés et lieu de dépôt, pour le propriétaire et la coordination seulement.
+        if ($peutVoirNonValide) {
+            $produit->makeVisible(['numeros_serie_depot', 'lieu_depot_id']);
+            $produit->lieu_depot = $produit->lieu_depot_id ? \App\Models\Stock\StockLieu::find($produit->lieu_depot_id, ['id', 'nom', 'commune', 'adresse', 'telephone']) : null;
+            // Entrée dépôt-vente reprise par la gestionnaire : le fournisseur n'en modifie plus le contenu.
+            $produit->depot_pris_en_charge = \App\Models\Stock\StockEntree::where('produit_catalogue_id', $produit->id)
+                ->where('type_transaction', \App\Services\Stock\StockConst::DEPOT_VENTE)
+                ->where(fn ($q) => $q->whereNotNull('saisi_par')->orWhere('statut', '!=', 'brouillon'))->exists();
+        }
+
         if ($produit->statut_produit === STATUT_PRODUIT_REJETE && $peutVoirNonValide) {
             $produit->motif_rejet = $produit->validations()->latest('date_validation')->value('motif_rejet');
         }

@@ -462,6 +462,14 @@ class FournisseurController extends Controller
         return $this->produits($request, $this->monFournisseur($request));
     }
 
+    /** Lieux d'Ordi'Space où déposer les appareils vendus en dépôt-vente. */
+    public function lieuxDepot(): JsonResponse
+    {
+        return $this->success(\App\Models\Stock\StockLieu::where('statut', 'actif')
+            ->orderByRaw("CASE WHEN type = 'entrepot' THEN 0 ELSE 1 END")->orderBy('nom')
+            ->get(['id', 'nom', 'type', 'commune', 'adresse', 'telephone']));
+    }
+
     public function moiCommandes(Request $request): JsonResponse
     {
         return $this->commandes($request, $this->monFournisseur($request));

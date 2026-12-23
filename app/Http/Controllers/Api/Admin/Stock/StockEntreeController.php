@@ -45,7 +45,7 @@ class StockEntreeController extends StockBaseController
         $onglet = $f['onglet'] ?? 'a_valider';
 
         $page = (clone $base)->where('statut', $onglet)
-            ->when($onglet === 'brouillon' && ! $droits->estDG(), fn ($q) => $q->where('saisi_par', $request->user()->id))
+            ->when($onglet === 'brouillon' && ! $droits->estDG(), fn ($q) => $q->where(fn ($w) => $w->where('saisi_par', $request->user()->id)->orWhereNull('saisi_par')))
             ->with('fournisseur:user_id,nom_entreprise', 'lieu', 'saisiPar:id,nom,prenom,email', 'lignes:id,entree_id,quantite,prix_achat')
             ->orderByDesc('id')->paginate(25)
             ->through(fn (StockEntree $e) => [
@@ -102,7 +102,9 @@ class StockEntreeController extends StockBaseController
             ]),
             'peut_valider' => $droits->estDG() && $entree->statut === 'a_valider',
             'peut_modifier' => in_array($entree->statut, ['brouillon', 'refusee'], true)
-                && ($droits->estDG() || $entree->saisi_par === $request->user()->id),
+                && ($droits->estDG() || $entree->saisi_par === $request->user()->id || ($entree->saisi_par === null && $droits->estGestionnaire())),
+            // Préparée depuis le produit (dépôt-vente déclaré par le fournisseur ou création admin).
+            'produit_catalogue_id' => $entree->produit_catalogue_id,
         ]);
     }
 
@@ -120,7 +122,9 @@ class StockEntreeController extends StockBaseController
     {
         $droits = $this->droits($request);
         $droits->exiger(in_array($entree->statut, ['brouillon', 'refusee'], true), 'Une entrée envoyée ou validée ne peut plus être modifiée.');
-        $droits->exiger($droits->estDG() || $entree->saisi_par === $request->user()->id);
+        // Brouillon préparé automatiquement (dépôt-vente fournisseur) : la gestionnaire le reprend.
+        $droits->exiger($droits->estDG() || $entree->saisi_par === $request->user()->id || ($entree->saisi_par === null && $droits->estGestionnaire()));
+        $entree->saisi_par ??= $request->user()->id;
 
         return $this->enregistrer($request, $entree);
     }

@@ -305,6 +305,7 @@ Route::prefix('v1')->group(function () {
             Route::get('moi', [FournisseurController::class, 'moiDetail']);
             Route::get('moi/produits', [FournisseurController::class, 'moiProduits']);
             Route::get('moi/commandes', [FournisseurController::class, 'moiCommandes']);
+            Route::get('lieux-depot', [FournisseurController::class, 'lieuxDepot']);
             Route::get('moi/portefeuille', [FournisseurController::class, 'moiPortefeuille']);
             Route::get('moi/statistiques', [FournisseurController::class, 'moiStatistiques']);
             // Onglet "Paiement" (bottombar) — vue globale, voir FournisseurController::moiPaiements().
