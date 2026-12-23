@@ -116,10 +116,11 @@ class ComptabiliteAuditTest extends TestCase
         $this->assertEquals($beneficeAttendu, $v['liste']['data'][0]['benefice']);
         $this->assertEquals($s['chiffres']['benefice'], $v['totaux']['benefice']);
 
-        // Journal : les ajustements sont libellés et rattachés, le retrait n'est pas une commission.
+        // Journal : la commission (ajustements compris) est imputée à sa vente ; la commande supprimée
+        // garde son crédit et sa reprise, qui s'annulent ; le retrait n'est pas une commission.
         $j = $this->getJson('/api/v1/admin/comptabilite/journal?categorie=commissions_commerciaux&tout=1')->assertOk()->json('data.liste.data');
-        $this->assertEqualsCanonicalizing([1000, 500, -800, 1000, -1000], array_map('floatval', array_column($j, 'montant')));
-        $this->assertCount(2, array_filter($j, fn ($e) => str_contains($e['libelle'], 'par l’admin') && $e['commande_id'] === $commande->id));
+        $this->assertEqualsCanonicalizing([700, 1000, -1000], array_map('floatval', array_column($j, 'montant')));
+        $this->assertSame($commande->id, collect($j)->firstWhere('montant', 700)['commande_id']);
 
         // Commissions : gagné net 700, repris = baisse 800 + reprise 1 000, retiré 200.
         $c = collect($this->getJson('/api/v1/admin/comptabilite/commissions')->json('data.beneficiaires'))->firstWhere('cle', 'commerciaux');
@@ -140,6 +141,34 @@ class ComptabiliteAuditTest extends TestCase
         $t = $this->getJson('/api/v1/admin/comptabilite/tresorerie')->assertOk()->json('data');
         $this->assertEquals($fluxNet, $t['solde_cloture']);
         $this->assertEquals($fluxNet, collect($t['points'])->last()['solde']);
+    }
+
+    public function test_la_commission_boutique_compte_a_la_livraison_et_le_livreur_garde_les_frais(): void
+    {
+        $commercial = $this->creerCommercial();
+        $client = $this->creerClient();
+        $adresse = $this->creerAdresseAvecLocalite($client);
+        $id = $this->en($commercial)->postJson('/api/v1/commandes', [
+            'client_id' => $client->id, 'adresse_id' => $adresse->id,
+            'lignes' => [['produit_id' => $this->creerProduitPhysique(['prix' => 200000, 'prix_vente' => 230000])->id, 'quantite' => 1]],
+        ])->assertCreated()->json('data.id');
+        \App\Models\VenteBoutique::create(['livreur_id' => $this->creerLivreur()->id, 'commande_id' => $id, 'source' => 'boutique', 'commission' => 5000]);
+
+        // Validée seulement : ni vente, ni commission Boutique.
+        $this->en($this->admin)->patchJson("/api/v1/admin/commandes/{$id}/statut", ['statut_commande' => STATUT_COMMANDE_VALIDEE])->assertOk();
+        $s = $this->getJson('/api/v1/admin/comptabilite/synthese')->assertOk()->json('data');
+        $this->assertEquals(0, $this->ligne($s['resultat'], 'commissions_livreurs'));
+
+        // Livrée : la commission compte le même jour que la vente, et les frais de livraison vont au livreur.
+        $this->patchJson("/api/v1/admin/commandes/{$id}/statut", ['statut_commande' => STATUT_COMMANDE_LIVREE])->assertOk();
+        $commande = Commande::withoutGlobalScopes()->findOrFail($id);
+        $frais = (float) $commande->frais_livraison;
+        $s = $this->getJson('/api/v1/admin/comptabilite/synthese')->json('data');
+        $this->assertEquals(5000, $this->ligne($s['resultat'], 'commissions_livreurs'));
+        $this->assertEquals($frais, $this->ligne($s['resultat'], 'cout_livraisons'));
+        $commission = (float) $commande->commission_commercial;
+        $this->assertEquals(230000 - 200000 - $commission - 5000, $s['chiffres']['benefice']);
+        $this->assertEquals($s['chiffres']['benefice'], $this->getJson('/api/v1/admin/comptabilite/ventes')->json('data.totaux.benefice'));
     }
 
     public function test_le_solde_d_ouverture_reprend_l_argent_des_periodes_precedentes(): void

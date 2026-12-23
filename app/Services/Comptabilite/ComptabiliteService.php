@@ -49,12 +49,16 @@ use Illuminate\Support\Collection;
  *    par Ordi'Space (sans fournisseur), donc sans part fournisseur ;
  *  - une remise réduit la vente ; le parrainage est une charge au moment où
  *    le parrain est crédité (son solde reste une dette envers lui) ;
- *  - commissions des commerciaux : tout mouvement de leur portefeuille sauf
- *    les vrais retraits (crédit à la livraison, reprise après annulation,
- *    ajustement de l'Admin), imputé à sa commande ;
- *  - coûts relevés par le module stock sur chaque colis livré : course payée
- *    au livreur (les frais facturés au client restent un revenu), commission
- *    du point relais, frais d'approche et courses échouées de l'unité.
+ *  - commissions (commercial, Boutique) : imputées à leur vente, le jour de sa
+ *    livraison ; celle du commercial nette de ses ajustements par l'Admin. Une
+ *    vente annulée ou supprimée disparaît donc avec sa commission (crédit et
+ *    reprise s'annulent). Seul un mouvement de portefeuille commercial sans
+ *    vente livrée restant non soldé est compté à sa propre date ;
+ *  - livraison : le livreur garde les frais payés par le client (revenu puis
+ *    charge du même montant), sauf si le module stock a relevé ce qu'il a
+ *    réellement été payé pour la course ;
+ *  - coûts relevés par le module stock sur chaque colis livré : commission du
+ *    point relais, frais d'approche et courses échouées de l'unité.
  */
 class ComptabiliteService
 {
@@ -70,7 +74,7 @@ class ComptabiliteService
         'frais_livraison' => ['Frais de livraison facturés', self::PRODUIT],
         'part_fournisseurs' => ['Part reversée aux fournisseurs', self::CHARGE],
         'cout_achat' => ['Coût d’achat du stock Ordi’Space vendu', self::CHARGE],
-        'cout_livraisons' => ['Courses payées aux livreurs', self::CHARGE],
+        'cout_livraisons' => ['Livraisons reversées aux livreurs', self::CHARGE],
         'frais_stock' => ['Frais d’approche et courses échouées du stock', self::CHARGE],
         'cessions_partenaires' => ['Ventes aux partenaires (prix de cession)', self::PRODUIT],
         'commissions_externes' => ['Commissions sur les ventes externes des fournisseurs', self::PRODUIT],
@@ -173,7 +177,8 @@ class ComptabiliteService
             $commissionCommercial = max(0.0, (float) ($commerciaux[$c->id] ?? 0));
             $commissionLivreur = (float) ($c->venteBoutique?->commission ?? 0);
             $parrainage = (float) ($parrainages[$c->id] ?? 0);
-            $coutLivraison = round((float) ($coursesLivreurs[$c->id] ?? 0), 2);
+            // Le livreur garde les frais de livraison, sauf coût réel relevé par le module stock.
+            $coutLivraison = round((float) ($coursesLivreurs[$c->id] ?? $frais), 2);
             $commissionRelais = round((float) ($coutsColis[$c->id]->relais ?? 0), 2);
             $fraisStock = round((float) ($coutsColis[$c->id]->frais ?? 0), 2);
 
@@ -251,34 +256,42 @@ class ComptabiliteService
             $ajouter('frais_livraison', $v['date'], $v['frais_livraison'], "Livraison commande #$n", $v['client'], $n);
             $ajouter('part_fournisseurs', $v['date'], $v['part_fournisseurs'], "Part fournisseur commande #$n", null, $n);
             $ajouter('cout_achat', $v['date'], $v['cout_achat'], "Coût d’achat stock commande #$n", null, $n);
-            $ajouter('cout_livraisons', $v['date'], $v['cout_livraison'] ?? 0, "Course du livreur commande #$n", null, $n);
+            $ajouter('cout_livraisons', $v['date'], $v['cout_livraison'] ?? 0, "Livraison reversée au livreur commande #$n", null, $n);
             $ajouter('frais_stock', $v['date'], $v['frais_stock'] ?? 0, "Frais d’approche / courses échouées commande #$n", null, $n);
             $ajouter('commissions_points_relais', $v['date'], $v['commission_point_relais'] ?? 0, "Commission point relais commande #$n", null, $n);
+            $ajouter('commissions_commerciaux', $v['date'], $v['commission_commercial'], "Commission commande #$n", $v['commercial'], $n);
+            $ajouter('commissions_livreurs', $v['date'], $v['commission_livreur'], "Commission Boutique commande #$n", $v['livreur_boutique'], $n);
         }
 
         // ---- Résultat : commissions et récompenses, telles que réellement créditées
         // (mêmes montants que les portefeuilles ; une reprise après annulation vient en déduction).
-        // Tout mouvement de portefeuille commercial sauf les vrais retraits (trésorerie) :
-        // crédit à la livraison, reprise après annulation ou suppression, ajustement de l'Admin.
-        self::mouvementsCommissionsCommerciaux()->with('commercial.user:id,nom,prenom')
+        // Commissions des commerciaux hors ventes livrées (celles-ci sont imputées à leur vente
+        // ci-dessus) : seulement ce qui reste non soldé — ex. commande repassée de « livrée » à un
+        // autre statut sans reprise, ou commande supprimée. Une vente annulée dont la commission
+        // a été reprise (crédit − reprise = 0) n'apparaît pas.
+        $livrees = Commande::where('statut_commande', STATUT_COMMANDE_LIVREE)->pluck('id')->flip();
+        $mouvements = self::mouvementsCommissionsCommerciaux()->with('commercial.user:id,nom,prenom')
             ->whereBetween('date_transaction', [$debut, $fin])
             ->get()
+            ->reject(fn ($t) => isset($livrees[$t->commande_id ?? $t->commande_ajustee_id ?? 0]));
+        $commandesConcernees = $mouvements->map(fn ($t) => $t->commande_id ?? $t->commande_ajustee_id)->filter()->unique()->values();
+        $soldes = $commandesConcernees->isEmpty() ? collect() : self::mouvementsCommissionsCommerciaux()
+            ->where(fn ($q) => $q->whereIn('commande_id', $commandesConcernees)->orWhereIn('commande_ajustee_id', $commandesConcernees))
+            ->selectRaw('COALESCE(commande_id, commande_ajustee_id) as cle, SUM(CASE WHEN type = ? THEN montant ELSE -montant END) as montant', [TYPE_TRANSACTION_PORTEFEUILLE_CREDIT])
+            ->groupByRaw('COALESCE(commande_id, commande_ajustee_id)')->pluck('montant', 'cle');
+        $mouvements
+            ->filter(function ($t) use ($soldes) {
+                $commandeId = $t->commande_id ?? $t->commande_ajustee_id;
+
+                return $commandeId === null || round((float) ($soldes[$commandeId] ?? 0), 2) != 0.0;
+            })
             ->each(function ($t) use ($ajouter) {
                 $credit = $t->type === TYPE_TRANSACTION_PORTEFEUILLE_CREDIT;
                 $commandeId = $t->commande_id ?? $t->commande_ajustee_id;
-                $ref = $commandeId ? "commande #{$commandeId}" : 'commande supprimée';
-                $libelle = match (true) {
-                    $t->commande_ajustee_id !== null || str_starts_with((string) $t->libelle, 'Ajustement') => ($credit ? 'Hausse' : 'Baisse')." de commission par l’admin — {$ref}",
-                    $credit => "Commission {$ref}",
-                    default => "Reprise de commission — {$ref} annulée",
-                };
+                $ref = $commandeId ? "commande #{$commandeId} (non livrée)" : 'commande supprimée';
+                $libelle = $credit ? "Commission {$ref}" : "Reprise de commission — {$ref}";
                 $ajouter('commissions_commerciaux', $t->date_transaction, $credit ? (float) $t->montant : -(float) $t->montant, $libelle, self::nom($t->commercial?->user), $commandeId);
             });
-
-        VenteBoutique::with('livreur:id,nom,prenom', 'commande:id,date_validation,statut_commande')
-            ->whereHas('commande', fn ($q) => $q->whereIn('statut_commande', VenteBoutique::statutsCommandeAcquerantCommission())->whereBetween('date_validation', [$debut, $fin]))
-            ->get()
-            ->each(fn ($b) => $ajouter('commissions_livreurs', $b->commande->date_validation, (float) $b->commission, "Commission Boutique commande #{$b->commande_id}", self::nom($b->livreur), $b->commande_id));
 
         TransactionPortefeuille::with('client.user:id,nom,prenom')
             ->where('type', TYPE_TRANSACTION_PORTEFEUILLE_CREDIT)->whereBetween('date_transaction', [$debut, $fin])->get()

@@ -73,7 +73,9 @@ class ComptabiliteTest extends TestCase
         $this->assertSame(800000.0, $this->ligne($s['resultat'], 'part_fournisseurs'));
         $this->assertSame($commission, $this->ligne($s['resultat'], 'commissions_commerciaux'));
         $this->assertEquals(900000 + $frais, $s['chiffres']['chiffre_affaires_net']);
-        $this->assertEquals(900000 + $frais - 800000 - $commission, $s['chiffres']['benefice']);
+        // Le livreur garde les frais de livraison : revenu puis charge du même montant.
+        $this->assertEquals($frais, $this->ligne($s['resultat'], 'cout_livraisons'));
+        $this->assertEquals(900000 - 800000 - $commission, $s['chiffres']['benefice']);
         $this->assertSame(0, $s['chiffres']['parts_estimees']['commandes']);
         $this->assertCount(12, $s['evolution']);
 
@@ -157,9 +159,9 @@ class ComptabiliteTest extends TestCase
         $this->assertSame(0.0, $this->ligne($s['resultat'], 'ventes'));
         $this->assertSame(0.0, $this->ligne($s['resultat'], 'commissions_commerciaux'));
 
+        // La vente disparaît avec sa commission : crédit et reprise s'annulent, rien au journal.
         $j = $this->getJson('/api/v1/admin/comptabilite/journal?categorie=commissions_commerciaux')->assertOk()->json('data.liste.data');
-        $this->assertCount(2, $j);
-        $this->assertEqualsCanonicalizing([-(float) $commande->fresh()->commission_commercial, (float) $commande->fresh()->commission_commercial], array_column($j, 'montant'));
+        $this->assertCount(0, $j);
     }
 
     public function test_acces_reserve_a_l_espace_finance(): void
