@@ -320,6 +320,7 @@ class CommandeController extends Controller
             'livreur_id' => ['required_if:statut_commande,'.STATUT_COMMANDE_EN_LIVRAISON, 'nullable', 'exists:livreurs,user_id'],
             'motif' => ['nullable', 'string', 'max:500'],
             'date_report' => ['nullable', 'date', 'after:now'],
+            ...\App\Services\Comptabilite\FraisCommande::REGLES,
         ]);
 
         $nouveauStatut = $data['statut_commande'];
@@ -341,6 +342,10 @@ class CommandeController extends Controller
                 livreurId: $data['livreur_id'] ?? null,
                 coordinateurId: $adminEstCoordinateur ? $request->user()->id : null,
             );
+            // Frais confirmés pour la comptabilité (« Livré et payé » ou annulation).
+            if (! empty($data['frais']) && in_array($nouveauStatut, [STATUT_COMMANDE_LIVREE, STATUT_COMMANDE_ANNULEE], true)) {
+                \App\Services\Comptabilite\FraisCommande::enregistrer($commande, $data['frais']);
+            }
         });
 
         JournalAudit::enregistrer(

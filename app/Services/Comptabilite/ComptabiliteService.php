@@ -85,6 +85,14 @@ class ComptabiliteService
         'commissions_livreurs' => ['Commissions des apporteurs d’affaires (Boutique)', self::CHARGE],
         'remuneration_recruteurs' => ['Rémunération des recruteurs', self::CHARGE],
         'parrainage' => ['Récompenses de parrainage', self::CHARGE],
+        'bonus_offerts' => ['Bonus offerts aux clients', self::CHARGE],
+        'frais_mobile_money' => ['Frais mobile money', self::CHARGE],
+        'cartons' => ['Cartons et emballages', self::CHARGE],
+        'montants_plus' => ['Montants en plus payés par les clients', self::PRODUIT],
+        'charges_fixes' => ['Charges fixes (part des jours passés)', self::CHARGE],
+        'depenses_variables' => ['Charges variables', self::CHARGE],
+        'investissements_perdus' => ['Investissements et produits perdus', self::CHARGE],
+        'pertes_annulation' => ['Pertes sur annulation', self::CHARGE],
     ];
 
     /** Lignes de trésorerie, dans l'ordre d'affichage. */
@@ -100,6 +108,13 @@ class ComptabiliteService
         'retraits_commerciaux' => ['Retraits des commerciaux', self::DECAISSEMENT],
         'retraits_apporteurs' => ['Retraits des apporteurs d’affaires', self::DECAISSEMENT],
         'retraits_recruteurs' => ['Retraits des recruteurs', self::DECAISSEMENT],
+        'apports' => ['Argent ajouté à la main', self::ENCAISSEMENT],
+        'retours_investissement' => ['Retours d’investissements', self::ENCAISSEMENT],
+        'ajustements_caisse' => ['Ajustements après vérification', self::ENCAISSEMENT],
+        'depenses_payees' => ['Dépenses payées', self::DECAISSEMENT],
+        'charges_payees' => ['Charges fixes payées (avances comprises)', self::DECAISSEMENT],
+        'investissements' => ['Investissements payés', self::DECAISSEMENT],
+        'reglements' => ['Commissions, livraisons et autres sommes payées', self::DECAISSEMENT],
     ];
 
     /** Statuts d'un approvisionnement partenaire dont le paiement a été validé par l'Admin. */
@@ -121,7 +136,7 @@ class ComptabiliteService
             ->leftJoin('livraisons', 'livraisons.commande_id', '=', 'commandes.id')
             ->where('commandes.statut_commande', STATUT_COMMANDE_LIVREE)
             ->whereRaw('COALESCE(livraisons.date_livraison_effective, commandes.updated_at) BETWEEN ? AND ?', [$debut, $fin])
-            ->with(['lignes.produit:id,nom_produit,fournisseur_id', 'lignes.produit.fournisseur:user_id,taux_commission', 'client.user:id,nom,prenom', 'commercial.user:id,nom,prenom', 'paiement', 'acompte', 'venteBoutique.livreur:id,nom,prenom'])
+            ->with(['lignes.produit:id,nom_produit,fournisseur_id', 'lignes.produit.fournisseur:user_id,taux_commission', 'client.user:id,nom,prenom', 'commercial.user:id,nom,prenom', 'paiement', 'acompte', 'venteBoutique.livreur:id,nom,prenom', 'frais'])
             ->orderByDesc('date_livree')
             ->get();
 
@@ -166,7 +181,9 @@ class ComptabiliteService
         return $commandes->map(function (Commande $c) use ($fournisseurs, $commerciaux, $parrainages, $couts, $coutsColis, $coursesLivreurs) {
             $ventes = (float) $c->montant_total;
             $remise = (float) $c->montant_remise;
-            $frais = (float) $c->frais_livraison;
+            $fc = $c->frais; // frais confirmés au passage « Livré et payé » (modifiables)
+            // Livraison payée par le client : confirmée, sinon les frais de la commande.
+            $frais = (float) ($fc?->livraison_client ?? $c->frais_livraison);
             // Part réellement créditée au fournisseur ; à défaut (commande livrée sans crédit),
             // estimée comme Commande::crediterFournisseursSiEligible() l'aurait calculée.
             $partEstimee = ! isset($fournisseurs[$c->id]) && $c->lignes->contains(fn ($l) => $l->produit?->fournisseur_id !== null);
@@ -180,8 +197,12 @@ class ComptabiliteService
             $commissionLivreur = (float) ($c->venteBoutique?->commission ?? 0);
             $parrainage = (float) ($parrainages[$c->id] ?? 0);
             // Le livreur garde les frais de livraison, sauf coût réel relevé par le module stock.
-            $coutLivraison = round((float) ($coursesLivreurs[$c->id] ?? $frais), 2);
-            $commissionRelais = round((float) ($coutsColis[$c->id]->relais ?? 0), 2);
+            $coutLivraison = round((float) ($fc?->cout_livreur ?? $coursesLivreurs[$c->id] ?? $c->frais_livraison), 2);
+            $commissionRelais = round((float) ($fc?->commission_relais ?? $coutsColis[$c->id]->relais ?? 0), 2);
+            $bonus = $fc?->coutBonus() ?? 0.0;
+            $momo = (float) ($fc?->frais_mobile_money ?? 0);
+            $carton = (float) ($fc?->carton ?? 0);
+            $plus = (float) ($fc?->montant_plus ?? 0);
             $fraisStock = round((float) ($coutsColis[$c->id]->frais ?? 0), 2);
 
             // Unités de produits Ordi'Space vendues sans coût d'achat connu : le bénéfice est alors surestimé.
@@ -189,7 +210,7 @@ class ComptabiliteService
             $unitesAvecCout = (int) ($couts[$c->id]->unites ?? 0);
 
             $encaisse = ($c->paiement && $c->paiement->statut_paiement === STATUT_PAIEMENT_CONFIRME ? (float) $c->paiement->montant : 0.0) + $c->acomptePaye();
-            $aPayer = $ventes - $remise + $frais;
+            $aPayer = $ventes - $remise + $frais + $plus;
 
             return [
                 'commande_id' => $c->id,
@@ -210,8 +231,16 @@ class ComptabiliteService
                 'cout_livraison' => $coutLivraison,
                 'commission_point_relais' => $commissionRelais,
                 'frais_stock' => $fraisStock,
+                'bonus' => $bonus,
+                'bonus_detail' => $fc?->bonus ?? [],
+                'frais_mobile_money' => $momo,
+                'carton' => $carton,
+                'montant_plus' => $plus,
+                'frais_confirmes' => $fc !== null,
+                // Fiche de la direction : départ = vente − fournisseur − bonus ; final = départ − frais de la commande.
+                'benefice_depart' => round($ventes - $remise - $partFournisseurs - $coutAchat - $bonus, 2),
                 'benefice' => round($ventes - $remise + $frais - $partFournisseurs - $coutAchat - $coutLivraison - $fraisStock
-                    - $commissionCommercial - $commissionRelais - $commissionLivreur - $parrainage, 2),
+                    - $commissionCommercial - $commissionRelais - $commissionLivreur - $parrainage - $bonus - $momo - $carton + $plus, 2),
                 'part_estimee' => $partEstimee,
                 'cout_inconnu' => $unitesPropres > $unitesAvecCout,
                 'montant_client' => $aPayer,
@@ -263,7 +292,14 @@ class ComptabiliteService
             $ajouter('commissions_points_relais', $v['date'], $v['commission_point_relais'] ?? 0, "Commission point relais commande #$n", null, $n);
             $ajouter('commissions_commerciaux', $v['date'], $v['commission_commercial'], "Commission commande #$n", $v['commercial'], $n);
             $ajouter('commissions_livreurs', $v['date'], $v['commission_livreur'], "Commission Boutique commande #$n", $v['livreur_boutique'], $n);
+            $ajouter('bonus_offerts', $v['date'], $v['bonus'] ?? 0, "Bonus offerts commande #$n", $v['client'], $n);
+            $ajouter('frais_mobile_money', $v['date'], $v['frais_mobile_money'] ?? 0, "Frais mobile money commande #$n", null, $n);
+            $ajouter('cartons', $v['date'], $v['carton'] ?? 0, "Carton commande #$n", null, $n);
+            $ajouter('montants_plus', $v['date'], $v['montant_plus'] ?? 0, "Montant en plus commande #$n", $v['client'], $n);
         }
+
+        // ---- Saisies à la main, pertes et charges fixes (ComptabiliteSaisies).
+        ComptabiliteSaisies::ecritures($debut, $fin, $ajouter);
 
         // ---- Résultat : commissions et récompenses, telles que réellement créditées
         // (mêmes montants que les portefeuilles ; une reprise après annulation vient en déduction).
@@ -382,10 +418,20 @@ class ComptabiliteService
 
         $caNet = $m('ventes') - $m('remises') + $m('frais_livraison');
         // Coûts directs des ventes : fournisseurs, achat du stock, courses des livreurs, frais du stock.
-        $margeVentes = $caNet - $m('part_fournisseurs') - $m('cout_achat') - $m('cout_livraisons') - $m('frais_stock');
+        $margeVentes = $caNet - $m('part_fournisseurs') - $m('cout_achat') - $m('cout_livraisons') - $m('frais_stock')
+            - $m('bonus_offerts') - $m('frais_mobile_money') - $m('cartons') + $m('montants_plus');
         $revenus = $margeVentes + $m('cessions_partenaires') + $m('commissions_externes') + $m('garantix');
         $charges = $m('commissions_commerciaux') + $m('commissions_points_relais') + $m('commissions_livreurs') + $m('remuneration_recruteurs') + $m('parrainage');
-        $benefice = $revenus - $charges;
+        $depensesEntreprise = $m('charges_fixes') + $m('depenses_variables') + $m('investissements_perdus') + $m('pertes_annulation');
+        $benefice = $revenus - $charges - $depensesEntreprise;
+        // Fiche de la direction : bénéfice de départ (ventes − fournisseurs − bonus) puis bénéfice final (après les frais des commandes).
+        $beneficeDepart = $m('ventes') - $m('remises') - $m('part_fournisseurs') - $m('cout_achat') - $m('bonus_offerts');
+        $livraisonNotreCharge = $m('cout_livraisons') - $m('frais_livraison');
+        $fraisCommandes = $m('commissions_commerciaux') + $m('commissions_points_relais') + $m('commissions_livreurs') + $m('parrainage')
+            + $livraisonNotreCharge + $m('frais_mobile_money') + $m('cartons') + $m('frais_stock') - $m('montants_plus');
+        $beneficeFinal = $beneficeDepart - $fraisCommandes;
+        // Revenus hors ventes du catalogue : cessions aux partenaires, commissions externes, Garantix, moins les recruteurs.
+        $autresRevenus = $m('cessions_partenaires') + $m('commissions_externes') + $m('garantix') - $m('remuneration_recruteurs');
         $encaissements = $tresorerie->where('nature', self::ENCAISSEMENT)->sum('montant');
         $decaissements = $tresorerie->where('nature', self::DECAISSEMENT)->sum('montant');
         $sansCout = $ventes->where('cout_inconnu', true);
@@ -402,6 +448,12 @@ class ComptabiliteService
                 'revenus' => round($revenus, 2),
                 'charges' => round($charges, 2),
                 'benefice' => round($benefice, 2),
+                'benefice_depart' => round($beneficeDepart, 2),
+                'benefice_final' => round($beneficeFinal, 2),
+                'livraison_notre_charge' => round($livraisonNotreCharge, 2),
+                'frais_commandes' => round($fraisCommandes, 2),
+                'autres_revenus' => round($autresRevenus, 2),
+                'depenses_entreprise' => round($depensesEntreprise, 2),
                 'taux_benefice' => $caNet > 0 ? round($benefice / $caNet * 100, 1) : null,
                 'encaissements' => round($encaissements, 2),
                 'decaissements' => round($decaissements, 2),

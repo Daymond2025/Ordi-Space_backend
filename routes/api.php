@@ -792,6 +792,9 @@ Route::prefix('v1')->group(function () {
                 Route::get('commandes/{commande}', [AdminCommandeController::class, 'show']);
                 Route::patch('commandes/{commande}/statut', [AdminCommandeController::class, 'changerStatut']);
                 Route::patch('commandes/{commande}/commission', [AdminCommandeController::class, 'modifierCommission']);
+                // Frais confirmés au passage « Livré et payé » ou à l'annulation (comptabilité).
+                Route::get('commandes/{commande}/frais', [\App\Http\Controllers\Api\Admin\ComptabiliteSaisiesController::class, 'frais']);
+                Route::put('commandes/{commande}/frais', [\App\Http\Controllers\Api\Admin\ComptabiliteSaisiesController::class, 'enregistrerFrais']);
                 Route::delete('commandes/{commande}', [AdminCommandeController::class, 'supprimer'])->whereNumber('commande');
             });
 
@@ -852,6 +855,37 @@ Route::prefix('v1')->group(function () {
                     Route::get('commissions', [\App\Http\Controllers\Api\Admin\ComptabiliteController::class, 'commissions']);
                     Route::get('dettes-stock', [\App\Http\Controllers\Api\Admin\ComptabiliteController::class, 'dettesStock']);
                     Route::post('dettes-stock/regler', [\App\Http\Controllers\Api\Admin\ComptabiliteController::class, 'reglerDettesStock']);
+                    Route::get('accueil', [\App\Http\Controllers\Api\Admin\ComptabiliteSaisiesController::class, 'accueil']);
+                    Route::get('reglages', [\App\Http\Controllers\Api\Admin\ComptabiliteSaisiesController::class, 'reglages']);
+                    Route::post('comptes', [\App\Http\Controllers\Api\Admin\ComptabiliteSaisiesController::class, 'enregistrerCompte']);
+                    Route::put('comptes/{compte}', [\App\Http\Controllers\Api\Admin\ComptabiliteSaisiesController::class, 'enregistrerCompte']);
+                    Route::get('operations', [\App\Http\Controllers\Api\Admin\ComptabiliteSaisiesController::class, 'operations']);
+                    Route::post('operations', [\App\Http\Controllers\Api\Admin\ComptabiliteSaisiesController::class, 'creerOperation']);
+                    Route::post('operations/{operation}', [\App\Http\Controllers\Api\Admin\ComptabiliteSaisiesController::class, 'modifierOperation']);
+                    Route::delete('operations/{operation}', [\App\Http\Controllers\Api\Admin\ComptabiliteSaisiesController::class, 'supprimerOperation']);
+                    Route::get('charges', [\App\Http\Controllers\Api\Admin\ComptabiliteSaisiesController::class, 'charges']);
+                    Route::post('charges', [\App\Http\Controllers\Api\Admin\ComptabiliteSaisiesController::class, 'enregistrerCharge']);
+                    Route::put('charges/{charge}', [\App\Http\Controllers\Api\Admin\ComptabiliteSaisiesController::class, 'enregistrerCharge']);
+                    Route::delete('charges/{charge}', [\App\Http\Controllers\Api\Admin\ComptabiliteSaisiesController::class, 'supprimerCharge']);
+                    Route::post('charges/{charge}/payer', [\App\Http\Controllers\Api\Admin\ComptabiliteSaisiesController::class, 'payerCharge']);
+                    Route::post('dettes', [\App\Http\Controllers\Api\Admin\ComptabiliteSaisiesController::class, 'enregistrerDette']);
+                    Route::put('dettes/{dette}', [\App\Http\Controllers\Api\Admin\ComptabiliteSaisiesController::class, 'enregistrerDette']);
+                    Route::delete('dettes/{dette}', [\App\Http\Controllers\Api\Admin\ComptabiliteSaisiesController::class, 'supprimerDette']);
+                    Route::get('a-payer', [\App\Http\Controllers\Api\Admin\ComptabiliteSaisiesController::class, 'aPayer']);
+                    Route::post('a-payer/marquer', [\App\Http\Controllers\Api\Admin\ComptabiliteSaisiesController::class, 'marquerPaye']);
+                    Route::get('investissements', [\App\Http\Controllers\Api\Admin\ComptabiliteSaisiesController::class, 'investissements']);
+                    Route::post('investissements', [\App\Http\Controllers\Api\Admin\ComptabiliteSaisiesController::class, 'enregistrerInvestissement']);
+                    Route::put('investissements/{investissement}', [\App\Http\Controllers\Api\Admin\ComptabiliteSaisiesController::class, 'enregistrerInvestissement']);
+                    Route::delete('investissements/{investissement}', [\App\Http\Controllers\Api\Admin\ComptabiliteSaisiesController::class, 'supprimerInvestissement']);
+                    Route::post('investissements/{investissement}/mouvement', [\App\Http\Controllers\Api\Admin\ComptabiliteSaisiesController::class, 'mouvementInvestissement']);
+                    Route::get('objectifs', [\App\Http\Controllers\Api\Admin\ComptabiliteSaisiesController::class, 'objectifs']);
+                    Route::post('objectifs', [\App\Http\Controllers\Api\Admin\ComptabiliteSaisiesController::class, 'creerObjectif']);
+                    Route::delete('objectifs/{objectif}', [\App\Http\Controllers\Api\Admin\ComptabiliteSaisiesController::class, 'supprimerObjectif']);
+                    Route::get('verifications', [\App\Http\Controllers\Api\Admin\ComptabiliteSaisiesController::class, 'verifications']);
+                    Route::post('verifications', [\App\Http\Controllers\Api\Admin\ComptabiliteSaisiesController::class, 'verifier']);
+                    Route::get('traces', [\App\Http\Controllers\Api\Admin\ComptabiliteSaisiesController::class, 'traces']);
+                    Route::get('commandes/{commande}/frais', [\App\Http\Controllers\Api\Admin\ComptabiliteSaisiesController::class, 'frais']);
+                    Route::put('commandes/{commande}/frais', [\App\Http\Controllers\Api\Admin\ComptabiliteSaisiesController::class, 'enregistrerFrais']);
                 });
             });
 

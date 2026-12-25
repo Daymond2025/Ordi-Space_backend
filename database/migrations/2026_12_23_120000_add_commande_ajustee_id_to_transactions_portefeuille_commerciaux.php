@@ -16,8 +16,14 @@ return new class extends Migration
 {
     public function up(): void
     {
+        // Nom de clé étrangère explicite : le nom généré dépasse la limite de 64 caractères de MySQL.
+        if (! Schema::hasColumn('transactions_portefeuille_commerciaux', 'commande_ajustee_id')) {
+            Schema::table('transactions_portefeuille_commerciaux', function (Blueprint $table) {
+                $table->unsignedBigInteger('commande_ajustee_id')->nullable()->after('commande_id');
+            });
+        }
         Schema::table('transactions_portefeuille_commerciaux', function (Blueprint $table) {
-            $table->foreignId('commande_ajustee_id')->nullable()->after('commande_id')->constrained('commandes')->nullOnDelete();
+            $table->foreign('commande_ajustee_id', 'tpc_commande_ajustee_id_foreign')->references('id')->on('commandes')->nullOnDelete();
         });
 
         DB::table('transactions_portefeuille_commerciaux')
@@ -35,7 +41,8 @@ return new class extends Migration
     public function down(): void
     {
         Schema::table('transactions_portefeuille_commerciaux', function (Blueprint $table) {
-            $table->dropConstrainedForeignId('commande_ajustee_id');
+            $table->dropForeign('tpc_commande_ajustee_id_foreign');
+            $table->dropColumn('commande_ajustee_id');
         });
     }
 };

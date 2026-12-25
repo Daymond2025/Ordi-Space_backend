@@ -94,6 +94,12 @@ class Commande extends Model
         return $this->hasOne(VenteBoutique::class, 'commande_id');
     }
 
+    /** Frais confirmés par l'Admin au passage « Livré et payé » ou à l'annulation (comptabilité). */
+    public function frais(): HasOne
+    {
+        return $this->hasOne(\App\Models\Comptabilite\CommandeFrais::class, 'commande_id');
+    }
+
     public function paiement(): HasOne
     {
         return $this->hasOne(Paiement::class, 'commande_id');
