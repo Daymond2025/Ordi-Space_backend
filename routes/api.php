@@ -707,6 +707,16 @@ Route::prefix('v1')->group(function () {
             // Module Stock (cahier des charges du 21/12/2026) — rôles du stock vérifiés dans les contrôleurs (StockDroits).
             Route::prefix('stock')->middleware('espace:stock')->group(function () {
                 Route::get('moi', [Stock\StockReferentielController::class, 'moi']);
+                // Gestionnaire de stock (fiche technique du 24/12/2026) : Accueil, Notre stock, fiche produit à 4 onglets.
+                Route::get('gestion/accueil', [Stock\StockGestionController::class, 'accueil']);
+                Route::get('gestion/produits', [Stock\StockGestionController::class, 'produits']);
+                Route::get('gestion/produits/{produit}', [Stock\StockGestionController::class, 'fiche']);
+                Route::post('gestion/produits/{produit}/numeros', [Stock\StockGestionController::class, 'ajouterNumeros']);
+                Route::post('gestion/produits/{produit}/defectueux', [Stock\StockGestionController::class, 'defectueux']);
+                Route::post('gestion/produits/{produit}/remettre', [Stock\StockGestionController::class, 'remettre']);
+                Route::post('gestion/produits/{produit}/perte', [Stock\StockGestionController::class, 'perte']);
+                Route::put('gestion/unites/{unite}/numero', [Stock\StockGestionController::class, 'modifierNumero']);
+                Route::post('gestion/echange', [Stock\StockGestionController::class, 'echange']);
                 Route::get('options', [Stock\StockReferentielController::class, 'options']);
                 Route::get('catalogue-vente', [Stock\StockReferentielController::class, 'catalogueVente']);
                 Route::get('fichier', [Stock\StockReferentielController::class, 'fichier']);

@@ -80,7 +80,7 @@ class StockCommandeService
             if ($unites->count() < $quantite) {
                 // Pas assez dans le lieu choisi : on complète ailleurs, à défaut sous-traitance.
                 $autres = StockUnite::where('stock_produit_id', $sp->id)->where('statut', StockConst::U_EN_STOCK)
-                    ->whereNotIn('id', $unites->pluck('id'))->orderByDesc('publie')->orderBy('date_entree')
+                    ->whereNotIn('id', $unites->pluck('id'))->orderByDesc('publie')->orderBy('date_entree')->orderBy('id')
                     ->limit($quantite - $unites->count())->lockForUpdate()->get();
                 $unites = $unites->merge($autres);
             }
@@ -121,7 +121,7 @@ class StockCommandeService
     private static function unitesDisponibles(int $stockProduitId, int $lieuId, int $quantite): Collection
     {
         return StockUnite::with('lieu')->where('stock_produit_id', $stockProduitId)->where('lieu_id', $lieuId)
-            ->where('statut', StockConst::U_EN_STOCK)->orderByDesc('publie')->orderBy('date_entree')
+            ->where('statut', StockConst::U_EN_STOCK)->orderByDesc('publie')->orderBy('date_entree')->orderBy('id')
             ->limit($quantite)->lockForUpdate()->get();
     }
 
