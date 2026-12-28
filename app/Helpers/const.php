@@ -249,6 +249,7 @@ defined('ACTION_COMMERCIAL_STATUT') || define('ACTION_COMMERCIAL_STATUT', 'comme
 defined('ACTION_COMMERCIAL_SUPPRIME') || define('ACTION_COMMERCIAL_SUPPRIME', 'commercial_supprime');
 defined('ACTION_FOURNISSEUR_SUPPRIME') || define('ACTION_FOURNISSEUR_SUPPRIME', 'fournisseur_supprime');
 defined('ACTION_MCP_ACTION') || define('ACTION_MCP_ACTION', 'mcp_action');
+defined('ACTION_PORTEFEUILLE_COMMERCIAL_CORRIGE') || define('ACTION_PORTEFEUILLE_COMMERCIAL_CORRIGE', 'portefeuille_commercial_corrige');
 // Produits assignés / désassignés à un commercial (Coordinateur ou Admin).
 defined('ACTION_COMMERCIAL_PRODUIT_ASSIGNE') || define('ACTION_COMMERCIAL_PRODUIT_ASSIGNE', 'commercial_produit_assigne');
 defined('ACTION_COMMERCIAL_PRODUIT_DESASSIGNE') || define('ACTION_COMMERCIAL_PRODUIT_DESASSIGNE', 'commercial_produit_desassigne');

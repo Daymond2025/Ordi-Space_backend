@@ -245,7 +245,9 @@ class EspaceController extends Controller
         [$debut, $fin] = resoudre_periode($request);
         $periodeDefinie = $debut && $fin;
 
-        $solde = (float) (Commercial::find($commercialId)?->solde_portefeuille ?? 0);
+        $commercial = Commercial::find($commercialId);
+        $solde = (float) ($commercial?->solde_portefeuille ?? 0);
+        $resume = $commercial ? \App\Services\PortefeuilleCommercial::resume($commercial) : null;
 
         $transactions = TransactionPortefeuilleCommercial::where('commercial_id', $commercialId)
             ->when($periodeDefinie, fn ($q) => $q->whereBetween('date_transaction', [$debut, $fin]))
@@ -259,6 +261,12 @@ class EspaceController extends Controller
             // l'Admin) — évite qu'un commercial cumule plusieurs demandes
             // dépassant ensemble son solde.
             'disponible' => $this->disponiblePourRetrait($commercialId, $solde),
+            // Demandes en attente : encore dans le solde (pas encore payées), mais plus demandables.
+            'en_cours_de_retrait' => $resume['en_cours_de_retrait'] ?? 0,
+            // Depuis toujours : commissions gagnées, reprises (annulations) et retraits payés.
+            'total_gagne' => $resume['total_gagne'] ?? 0,
+            'total_repris' => $resume['total_repris'] ?? 0,
+            'total_retire' => $resume['total_retire'] ?? 0,
             'retrait_minimum' => RETRAIT_MONTANT_MINIMUM,
             'transactions' => $transactions,
         ]);

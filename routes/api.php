@@ -832,6 +832,10 @@ Route::prefix('v1')->group(function () {
                 Route::get('commerciaux/commissions', [AdminCommercialController::class, 'commissions']);
                 Route::put('commerciaux/objectifs', [AdminCommercialController::class, 'modifierObjectifs']);
                 Route::patch('commerciaux/{commercial}/objectif', [AdminCommercialController::class, 'modifierObjectifCommercial']);
+                // Portefeuilles : détail, contrôle des écarts (retraits payés non déduits…) et correction.
+                Route::get('commerciaux/portefeuilles/controle', [\App\Http\Controllers\Api\Admin\PortefeuilleCommercialController::class, 'controle']);
+                Route::get('commerciaux/{commercial}/portefeuille', [\App\Http\Controllers\Api\Admin\PortefeuilleCommercialController::class, 'show'])->whereNumber('commercial');
+                Route::post('commerciaux/{commercial}/portefeuille/corriger', [\App\Http\Controllers\Api\Admin\PortefeuilleCommercialController::class, 'corriger'])->whereNumber('commercial');
             });
 
             // Recruteurs & QR Commerces (espace qr-commerces de l'admin Daymond).
