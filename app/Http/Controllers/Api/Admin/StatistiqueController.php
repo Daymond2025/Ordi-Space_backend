@@ -14,6 +14,7 @@ use App\Models\Produit;
 use App\Models\Reclamation;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 
 class StatistiqueController extends Controller
 {
@@ -99,5 +100,13 @@ class StatistiqueController extends Controller
             ],
             'inscriptions_7j' => $inscriptions_7j,
         ]);
+    }
+
+    /** Panorama du tableau de bord général (tous les modules, par période) — voir PanoramaAdmin. */
+    public function panorama(Request $request): JsonResponse
+    {
+        $data = $request->validate(['periode' => ['nullable', \Illuminate\Validation\Rule::in(\App\Services\PanoramaAdmin::PERIODES)]]);
+
+        return $this->success(\App\Services\PanoramaAdmin::pour($request->user(), $data['periode'] ?? '30j'));
     }
 }

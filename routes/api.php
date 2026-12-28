@@ -708,6 +708,7 @@ Route::prefix('v1')->group(function () {
             Route::post('utilisateurs/{utilisateur}/deconnecter', [UtilisateurController::class, 'deconnecter']);
             Route::get('statistiques', [StatistiqueController::class, 'globales']);
             Route::get('statistiques/tableau-de-bord', [StatistiqueController::class, 'tableauDeBordGeneral']);
+            Route::get('statistiques/panorama', [StatistiqueController::class, 'panorama']);
             // Recherche globale (barre du haut) — les groupes sont filtrés par espace dans le contrôleur.
             Route::get('recherche', [AdminRechercheController::class, 'globale'])->middleware('throttle:60,1');
             // Journal d'audit — super-admin uniquement (vérifié dans le contrôleur).
