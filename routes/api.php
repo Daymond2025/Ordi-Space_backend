@@ -389,6 +389,11 @@ Route::prefix('v1')->group(function () {
             // commission ci-dessus : CRUD complet côté admin, comme pour un client.
             Route::patch('{fournisseur}/profil', [FournisseurController::class, 'modifierProfilAdmin'])
                 ->middleware('permission:'.PERMISSION_FOURNISSEURS_COMMISSION_GERER);
+            // Suppression définitive (Admin) — voir SuppressionFournisseur.
+            Route::get('{fournisseur}/suppression', [FournisseurController::class, 'apercuSuppression'])
+                ->middleware('permission:'.PERMISSION_FOURNISSEURS_COMMISSION_GERER);
+            Route::delete('{fournisseur}', [FournisseurController::class, 'supprimer'])
+                ->middleware('permission:'.PERMISSION_FOURNISSEURS_COMMISSION_GERER);
         });
 
         // Enregistrement d'une vente pour un client sans compte préalable

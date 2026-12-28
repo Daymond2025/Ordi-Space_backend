@@ -223,10 +223,10 @@ class AssistantIaService
 
         $libelles = [
             'en_attente' => 'En attente',
-            'validee' => 'Validée',
+            'validee' => 'Confirmée',
             'en_preparation' => 'En préparation',
             'en_livraison' => 'En livraison',
-            'livree' => 'Livrée',
+            'livree' => 'Livrée et payée',
             'annulee' => 'Annulée',
         ];
 

@@ -70,7 +70,7 @@ class CommandeObserver
 
         switch ($statut) {
             case STATUT_COMMANDE_VALIDEE:
-                N::notifier($commercial, 'commande_validee', 'Commande validée', "La commande n°{$id} a été validée par la coordination.", $lien);
+                N::notifier($commercial, 'commande_validee', 'Commande confirmée', "La commande n°{$id} a été confirmée par la coordination.", $lien);
                 N::notifier(N::fournisseursDe($commande), 'commande_a_preparer', 'Commande à préparer', "La commande n°{$id} contient vos produits : préparez le colis.", $lien, urgente: true);
                 N::notifier($client, 'commande_validee', 'Commande confirmée', "Votre commande n°{$id} est confirmée. Nous préparons sa livraison.", "/mes-commandes/{$id}");
                 break;
@@ -81,9 +81,9 @@ class CommandeObserver
                 break;
 
             case STATUT_COMMANDE_LIVREE:
-                N::notifier($commercial, 'commande_livree', 'Commande livrée', "La commande n°{$id} a été livrée.", $lien);
+                N::notifier($commercial, 'commande_livree', 'Commande livrée et payée', "La commande n°{$id} a été livrée et payée.", $lien);
                 N::notifier($client, 'commande_livree', 'Commande livrée', "Votre commande n°{$id} a été livrée. Merci pour votre confiance !", "/mes-commandes/{$id}");
-                N::notifier(N::coordinateursDe($commande), 'commande_livree', 'Commande livrée', "La commande n°{$id} a été livrée.", $lien);
+                N::notifier(N::coordinateursDe($commande), 'commande_livree', 'Commande livrée et payée', "La commande n°{$id} a été livrée et payée.", $lien);
                 break;
 
             case STATUT_COMMANDE_ANNULEE:

@@ -462,6 +462,26 @@ class FournisseurController extends Controller
         return $this->produits($request, $this->monFournisseur($request));
     }
 
+    /** Écran de confirmation : ce qui sera supprimé, gardé, et ce qui bloque encore. */
+    public function apercuSuppression(Request $request, Fournisseur $fournisseur): JsonResponse
+    {
+        abort_unless($request->user()->type_utilisateur === ROLE_ADMINISTRATEUR, 403);
+
+        return $this->success(\App\Services\SuppressionFournisseur::apercu($fournisseur));
+    }
+
+    /** Suppression définitive (Admin) — voir SuppressionFournisseur. Confirmation : nom de l'entreprise retapé. */
+    public function supprimer(Request $request, Fournisseur $fournisseur): JsonResponse
+    {
+        abort_unless($request->user()->type_utilisateur === ROLE_ADMINISTRATEUR, 403);
+        $request->validate(['confirmation' => ['required', 'string']], ['confirmation.required' => 'Retapez le nom de l’entreprise pour confirmer.']);
+        if (mb_strtolower(trim($request->input('confirmation'))) !== mb_strtolower(trim($fournisseur->nom_entreprise))) {
+            throw \Illuminate\Validation\ValidationException::withMessages(['confirmation' => ['Le nom saisi ne correspond pas à celui de l’entreprise.']]);
+        }
+
+        return $this->success(\App\Services\SuppressionFournisseur::supprimer($fournisseur, $request->user()));
+    }
+
     /** Lieux d'Ordi'Space où déposer les appareils vendus en dépôt-vente. */
     public function lieuxDepot(): JsonResponse
     {
