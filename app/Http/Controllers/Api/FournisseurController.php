@@ -275,6 +275,26 @@ class FournisseurController extends Controller
         return $this->success($transaction, status: 201);
     }
 
+    /** Bouton « Payer » : ce qu'Ordi'Space doit à ce fournisseur (portefeuille + dettes du stock). */
+    public function aPayer(Request $request, Fournisseur $fournisseur): JsonResponse
+    {
+        return $this->success(\App\Services\PaiementFournisseur::aPayer($fournisseur, $request->user()));
+    }
+
+    /** Bouton « Payer » : règle tout ce qui lui est dû, voir PaiementFournisseur. */
+    public function payer(Request $request, Fournisseur $fournisseur): JsonResponse
+    {
+        $data = $request->validate([
+            'mode_paiement' => ['required', 'string', 'max:30'],
+            'reference_paiement' => ['nullable', 'string', 'max:100'],
+            'date_paiement' => ['nullable', 'date', 'before_or_equal:now'],
+        ]);
+
+        return $this->success(\App\Services\PaiementFournisseur::payer(
+            $fournisseur, $request->user(), $data['mode_paiement'], $data['reference_paiement'] ?? null, $data['date_paiement'] ?? null
+        ));
+    }
+
     /**
      * "Payer tout" — bascule toutes les ventes en_attente de ce fournisseur en
      * payé et crée un débit unique du total (Fournisseur::payerCreditsEnAttente()).

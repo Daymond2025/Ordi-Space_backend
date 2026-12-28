@@ -440,6 +440,7 @@ class StockAnalyseController extends StockBaseController
             $dettes = StockDetteFournisseur::with('fournisseur:user_id,nom_entreprise')->where('statut', 'due')
                 ->when($fournisseurId, fn ($q, $v) => $q->where('fournisseur_id', $v))->get()
                 ->groupBy('fournisseur_id')->map(fn ($g) => [
+                    'fournisseur_id' => $g->first()->fournisseur_id,
                     'fournisseur' => $g->first()->fournisseur?->nom_entreprise,
                     'achat' => (float) $g->where('origine', 'achat')->sum('montant'),
                     'vente_depot' => (float) $g->where('origine', 'vente_depot')->sum('montant'),

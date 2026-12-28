@@ -383,6 +383,11 @@ Route::prefix('v1')->group(function () {
                 ->middleware('permission:'.PERMISSION_FOURNISSEURS_PORTEFEUILLE_GERER);
             Route::post('{fournisseur}/portefeuille/payer-tout', [FournisseurController::class, 'payerTout'])
                 ->middleware('permission:'.PERMISSION_FOURNISSEURS_PORTEFEUILLE_GERER);
+            // Bouton « Payer » (fiche, comptabilité, stock) — voir PaiementFournisseur.
+            Route::get('{fournisseur}/a-payer', [FournisseurController::class, 'aPayer'])
+                ->middleware('permission:'.PERMISSION_FOURNISSEURS_PORTEFEUILLE_GERER);
+            Route::post('{fournisseur}/payer', [FournisseurController::class, 'payer'])
+                ->middleware('permission:'.PERMISSION_FOURNISSEURS_PORTEFEUILLE_GERER);
             Route::patch('{fournisseur}/commission', [FournisseurController::class, 'modifierCommission'])
                 ->middleware('permission:'.PERMISSION_FOURNISSEURS_COMMISSION_GERER);
             // Fiche entreprise (dont nom_entreprise) — réservée Admin, comme la
