@@ -400,21 +400,7 @@ class CommandeController extends Controller
         $id = $commande->id;
         $resume = trim(($commande->lignes->first()?->produit?->nom_produit ?? 'commande').' — '.$commande->statut_commande);
 
-        DB::transaction(function () use ($commande, $id) {
-            // Stock réservé par une commande en cours : rendu au catalogue.
-            if (! in_array($commande->statut_commande, [STATUT_COMMANDE_LIVREE, STATUT_COMMANDE_ANNULEE], true)) {
-                $commande->lignes->each(fn ($ligne) => $ligne->produit?->increment('quantite_stock', $ligne->quantite));
-            }
-
-            $commande->reprendreCommissionCommercialSiEligible();
-
-            // Tables en RESTRICT d'abord, le reste part en cascade (lignes,
-            // livraison, paiement, garanties, messages, vente boutique…).
-            DB::table('abonnements_garantix')->whereIn('ligne_commande_id', $commande->lignes->pluck('id'))->delete();
-            DB::table('notifications_ordispace')->whereIn('lien', ["/commande/{$id}", "/commandes/{$id}", "/mes-commandes/{$id}"])->delete();
-
-            $commande->delete();
-        });
+        DB::transaction(fn () => $commande->effacerDefinitivement());
 
         JournalAudit::enregistrer(
             $request->user()->id,

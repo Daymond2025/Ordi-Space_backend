@@ -12,8 +12,14 @@ use App\Models\Stock\StockColis;
 use App\Models\Stock\StockDetteFournisseur;
 use App\Models\Stock\StockEntree;
 use App\Models\Stock\StockLigneEntree;
+use App\Models\Stock\StockMouvement;
 use App\Models\Stock\StockProduit;
+use App\Models\Stock\StockRetourClient;
+use App\Models\Stock\StockSortie;
+use App\Models\Stock\StockSousTraitance;
+use App\Models\Stock\StockTransfertUnite;
 use App\Models\Stock\StockUnite;
+use App\Models\TransactionPortefeuilleFournisseur;
 use App\Models\User;
 use App\Services\Stock\StockConst;
 use Illuminate\Support\Facades\DB;
@@ -53,26 +59,34 @@ class SuppressionFournisseur
             'fournisseur' => ['id' => $f->user_id, 'nom' => $f->nom_entreprise],
             'produits_supprimes' => count(array_diff($ids, $vendus)),
             'produits_retires' => count($vendus),
-            'commandes_gardees' => Commande::whereHas('lignes', fn ($q) => $q->whereIn('produit_id', $ids))->count(),
+            'commandes_gardees' => Commande::withoutGlobalScopes()->whereHas('lignes', fn ($q) => $q->whereIn('produit_id', $ids))->count(),
             'blocages' => self::blocages($f, $ids),
+            // Mode « compte de test » : tout est effacé, seules les commandes de partenaires en cours bloquent.
+            'blocages_compte_test' => self::blocages($f, $ids, true),
+            'argent_annule' => round((float) $f->solde_portefeuille
+                + (float) StockDetteFournisseur::where('fournisseur_id', $f->user_id)->whereNull('payee_le')->sum('montant'), 2),
         ];
     }
 
     /** @return list<string> */
-    public static function blocages(Fournisseur $f, ?array $ids = null): array
+    public static function blocages(Fournisseur $f, ?array $ids = null, bool $compteTest = false): array
     {
         $ids ??= self::produitIds($f);
         $b = [];
+
+        $partenaires = CommandePartenaire::whereNotIn('statut', CommandePartenaire::STATUTS_FINAUX)
+            ->whereHas('lignes', fn ($q) => $q->whereIn('produit_id', $ids))->count();
+        if ($partenaires > 0) {
+            $b[] = "{$partenaires} commande(s) de partenaires en cours contiennent ses produits.";
+        }
+        if ($compteTest) {
+            return $b;
+        }
 
         $enCours = Commande::whereIn('statut_commande', self::STATUTS_EN_COURS)
             ->whereHas('lignes', fn ($q) => $q->whereIn('produit_id', $ids))->count();
         if ($enCours > 0) {
             $b[] = "{$enCours} commande(s) en cours contiennent ses produits : livrez-les ou annulez-les d’abord.";
-        }
-        $partenaires = CommandePartenaire::whereNotIn('statut', CommandePartenaire::STATUTS_FINAUX)
-            ->whereHas('lignes', fn ($q) => $q->whereIn('produit_id', $ids))->count();
-        if ($partenaires > 0) {
-            $b[] = "{$partenaires} commande(s) de partenaires en cours contiennent ses produits.";
         }
         if ((float) $f->solde_portefeuille > 0) {
             $b[] = 'Il reste '.number_format((float) $f->solde_portefeuille, 0, ',', ' ').' F à lui verser sur son portefeuille.';
@@ -93,14 +107,19 @@ class SuppressionFournisseur
         return $b;
     }
 
-    public static function supprimer(Fournisseur $f, User $admin): array
+    /**
+     * @param  bool  $compteTest  Compte de test : efface aussi les commandes contenant ses produits,
+     *                            son argent (portefeuille, ventes externes, dettes) et son stock.
+     */
+    public static function supprimer(Fournisseur $f, User $admin, bool $compteTest = false): array
     {
-        return DB::transaction(function () use ($f, $admin) {
+        return DB::transaction(function () use ($f, $admin, $compteTest) {
             $f = Fournisseur::whereKey($f->user_id)->lockForUpdate()->firstOrFail();
             $ids = self::produitIds($f);
-            if ($blocages = self::blocages($f, $ids)) {
+            if ($blocages = self::blocages($f, $ids, $compteTest)) {
                 throw \Illuminate\Validation\ValidationException::withMessages(['fournisseur' => $blocages]);
             }
+            $commandesEffacees = $compteTest ? self::purgerCompteTest($f, $ids) : 0;
             $vendus = self::produitsVendus($ids);
             $user = User::findOrFail($f->user_id);
             $nom = $f->nom_entreprise;
@@ -149,9 +168,9 @@ class SuppressionFournisseur
                 $admin->id,
                 ACTION_FOURNISSEUR_SUPPRIME,
                 'fournisseur',
-                "Fournisseur « {$nom} » (compte #{$f->user_id}) supprimé définitivement : ".count(array_diff($ids, $vendus)).' produit(s) supprimé(s), '.count($vendus).' retiré(s) (déjà vendus).',
+                "Fournisseur « {$nom} » (compte #{$f->user_id}) supprimé définitivement".($compteTest ? " (compte de test : {$commandesEffacees} commande(s), argent et stock effacés)" : '').' : '.count(array_diff($ids, $vendus)).' produit(s) supprimé(s), '.count($vendus).' retiré(s) (déjà vendus).',
                 acteurId: $admin->id,
-                donnees: ['fournisseur_id' => $f->user_id, 'nom' => $nom, 'produits_supprimes' => array_values(array_diff($ids, $vendus)), 'produits_retires' => $vendus],
+                donnees: ['fournisseur_id' => $f->user_id, 'nom' => $nom, 'compte_test' => $compteTest, 'commandes_effacees' => $commandesEffacees, 'produits_supprimes' => array_values(array_diff($ids, $vendus)), 'produits_retires' => $vendus],
             );
 
             DB::afterCommit(function () use ($fichiers) {
@@ -160,8 +179,44 @@ class SuppressionFournisseur
                 }
             });
 
-            return ['produits_supprimes' => count(array_diff($ids, $vendus)), 'produits_retires' => count($vendus)];
+            return ['produits_supprimes' => count(array_diff($ids, $vendus)), 'produits_retires' => count($vendus), 'commandes_effacees' => $commandesEffacees];
         });
+    }
+
+    /** Compte de test : commandes, argent et stock du fournisseur effacés. Retourne le nombre de commandes effacées. */
+    private static function purgerCompteTest(Fournisseur $f, array $ids): int
+    {
+        $commandes = Commande::withoutGlobalScopes()->whereHas('lignes', fn ($q) => $q->whereIn('produit_id', $ids))->get();
+        $commandeIds = $commandes->pluck('id');
+
+        // Traces du stock liées à ces commandes ; les unités d'autres propriétaires réservées sont libérées.
+        StockColis::whereIn('commande_id', $commandeIds)->delete();
+        StockSortie::whereIn('commande_id', $commandeIds)->delete();
+        StockSousTraitance::whereIn('commande_id', $commandeIds)->delete();
+        StockUnite::whereIn('commande_id', $commandeIds)->where('statut', StockConst::U_RESERVE)
+            ->where(fn ($q) => $q->whereNull('fournisseur_id')->orWhere('fournisseur_id', '!=', $f->user_id))
+            ->update(['statut' => StockConst::U_EN_STOCK, 'commande_id' => null]);
+        $commandes->each(fn (Commande $c) => $c->effacerDefinitivement());
+
+        // Argent : portefeuille, ventes externes, dettes du stock.
+        TransactionPortefeuilleFournisseur::where('fournisseur_id', $f->user_id)->delete();
+        AchatExterne::where('fournisseur_id', $f->user_id)->delete();
+        StockDetteFournisseur::where('fournisseur_id', $f->user_id)->delete();
+
+        // Stock : ses appareils et tout leur historique, ses entrées, ses sous-traitances.
+        $unites = StockUnite::where('fournisseur_id', $f->user_id)->pluck('id');
+        StockMouvement::whereIn('stock_unite_id', $unites)->delete();
+        StockTransfertUnite::whereIn('stock_unite_id', $unites)->delete();
+        StockRetourClient::whereIn('stock_unite_id', $unites)->delete();
+        StockDetteFournisseur::whereIn('stock_unite_id', $unites)->delete();
+        StockColis::where(fn ($q) => $q->whereIn('stock_unite_id', $unites)->orWhere('fournisseur_id', $f->user_id))->delete();
+        StockUnite::whereIn('id', $unites)->delete();
+        StockSousTraitance::where('fournisseur_id', $f->user_id)->delete();
+        StockLigneEntree::whereIn('entree_id', StockEntree::where('fournisseur_id', $f->user_id)->pluck('id'))->delete();
+        StockEntree::where('fournisseur_id', $f->user_id)->delete();
+        $f->forceFill(['solde_portefeuille' => 0])->save();
+
+        return $commandes->count();
     }
 
     /** @return list<int> */
@@ -190,7 +245,9 @@ class SuppressionFournisseur
         foreach (StockProduit::where('produit_id', $produitId)->get() as $fiche) {
             $historique = StockUnite::where('stock_produit_id', $fiche->id)->exists()
                 || StockColis::where('stock_produit_id', $fiche->id)->exists()
-                || StockLigneEntree::where('stock_produit_id', $fiche->id)->exists();
+                || StockLigneEntree::where('stock_produit_id', $fiche->id)->exists()
+                || StockMouvement::where('stock_produit_id', $fiche->id)->exists()
+                || StockSousTraitance::where('stock_produit_id', $fiche->id)->exists();
             $historique ? $fiche->update(['produit_id' => null]) : $fiche->delete();
         }
     }

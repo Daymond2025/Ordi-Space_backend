@@ -271,6 +271,30 @@ class Commande extends Model
      * produits publiés directement par l'Admin (sans fournisseur) n'ont pas
      * de commission à verser.
      */
+    /**
+     * Effacement définitif (commande de test, suppression d'un compte de test) :
+     * stock rendu au catalogue si elle était en cours, commission du commercial
+     * reprise, puis la commande et tout ce qui en dépend (lignes, livraison,
+     * paiement, garanties, messages, vente boutique… en cascade).
+     */
+    public function effacerDefinitivement(): void
+    {
+        $this->loadMissing('lignes.produit');
+        $id = $this->id;
+
+        if (! in_array($this->statut_commande, [STATUT_COMMANDE_LIVREE, STATUT_COMMANDE_ANNULEE], true)) {
+            $this->lignes->each(fn ($ligne) => $ligne->produit?->increment('quantite_stock', $ligne->quantite));
+        }
+
+        $this->reprendreCommissionCommercialSiEligible();
+
+        // Tables en RESTRICT d'abord, le reste part en cascade.
+        DB::table('abonnements_garantix')->whereIn('ligne_commande_id', $this->lignes->pluck('id'))->delete();
+        DB::table('notifications_ordispace')->whereIn('lien', ["/commande/{$id}", "/commandes/{$id}", "/mes-commandes/{$id}"])->delete();
+
+        $this->delete();
+    }
+
     public function crediterFournisseursSiEligible(): void
     {
         if ($this->commissions_fournisseurs_versees) {

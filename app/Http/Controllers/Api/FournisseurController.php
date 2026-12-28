@@ -479,7 +479,7 @@ class FournisseurController extends Controller
             throw \Illuminate\Validation\ValidationException::withMessages(['confirmation' => ['Le nom saisi ne correspond pas à celui de l’entreprise.']]);
         }
 
-        return $this->success(\App\Services\SuppressionFournisseur::supprimer($fournisseur, $request->user()));
+        return $this->success(\App\Services\SuppressionFournisseur::supprimer($fournisseur, $request->user(), $request->boolean('compte_test')));
     }
 
     /** Lieux d'Ordi'Space où déposer les appareils vendus en dépôt-vente. */

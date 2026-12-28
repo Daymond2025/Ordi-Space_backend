@@ -104,6 +104,49 @@ class SuppressionFournisseurTest extends TestCase
         $this->assertNotNull(Fournisseur::find($fournisseur->user_id));
     }
 
+    public function test_compte_de_test_efface_tout_meme_l_argent_du_et_les_commandes(): void
+    {
+        $produit = $this->creerProduitPhysique();
+        $fournisseur = Fournisseur::findOrFail($produit->fournisseur_id);
+        $livree = $this->creerAchatLivre($this->creerClient(), $produit);
+        $enCours = $this->creerAchatLivre($this->creerClient(), $produit);
+        Commande::find($enCours->commande_id)->updateQuietly(['statut_commande' => STATUT_COMMANDE_EN_LIVRAISON]);
+        $credit = TransactionPortefeuilleFournisseur::create([
+            'fournisseur_id' => $fournisseur->user_id, 'type' => TYPE_TRANSACTION_PORTEFEUILLE_CREDIT, 'montant' => 300000,
+            'motif' => 'Vente', 'commande_id' => $livree->commande_id, 'solde_apres' => 300000, 'date_transaction' => now(),
+        ]);
+        $externe = AchatExterne::create([
+            'produit_id' => $produit->id, 'fournisseur_id' => $fournisseur->user_id, 'montant_vente' => 200000,
+            'taux_commission_applique' => 10, 'commission_due' => 20000, 'statut' => STATUT_ACHAT_EXTERNE_EN_ATTENTE, 'date_vente' => now(),
+        ]);
+        $fournisseur->update(['solde_portefeuille' => 300000]);
+
+        $admin = $this->creerAdmin();
+        $apercu = $this->en($admin)->getJson("/api/v1/fournisseurs/{$fournisseur->user_id}/suppression")->assertOk()->json('data');
+        $this->assertNotEmpty($apercu['blocages']);
+        $this->assertSame([], $apercu['blocages_compte_test']);
+        $this->assertEquals(300000, $apercu['argent_annule']);
+        $this->assertSame(2, $apercu['commandes_gardees']);
+
+        // Sans la case : refusé.
+        $this->en($admin)->deleteJson("/api/v1/fournisseurs/{$fournisseur->user_id}", ['confirmation' => 'Fournisseur Test'])->assertStatus(422);
+
+        $this->en($admin)->deleteJson("/api/v1/fournisseurs/{$fournisseur->user_id}", ['confirmation' => 'Fournisseur Test', 'compte_test' => true])
+            ->assertOk()->assertJsonPath('data.commandes_effacees', 2)->assertJsonPath('data.produits_supprimes', 1);
+
+        $this->assertNull(User::find($fournisseur->user_id));
+        $this->assertNull(Commande::withoutGlobalScopes()->find($livree->commande_id));
+        $this->assertNull(Commande::withoutGlobalScopes()->find($enCours->commande_id));
+        $this->assertNull($credit->fresh());
+        $this->assertNull($externe->fresh());
+        $this->assertNull(Produit::withTrashed()->find($produit->id));
+        $this->assertFalse(StockProduit::where('produit_id', $produit->id)->exists());
+
+        foreach (['synthese', 'ventes', 'journal', 'tresorerie', 'engagements', 'accueil'] as $ecran) {
+            $this->en($admin)->getJson("/api/v1/admin/comptabilite/{$ecran}")->assertOk();
+        }
+    }
+
     public function test_reserve_a_l_admin(): void
     {
         $produit = $this->creerProduitPhysique();
