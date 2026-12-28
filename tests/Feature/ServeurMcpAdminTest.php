@@ -99,11 +99,18 @@ class ServeurMcpAdminTest extends TestCase
         $this->assertEqualsCanonicalizing([
             'resume_activite', 'comptabilite', 'lister_commandes', 'detail_commande', 'performance_commerciaux',
             'lister_retraits', 'rechercher_clients', 'catalogue_produits', 'lister_fournisseurs', 'resume_recruteurs',
+            'consulter_stock', 'consulter_comptabilite',
         ], $outils->pluck('name')->all());
         $this->assertTrue($outils->every(fn ($o) => ($o['annotations']['readOnlyHint'] ?? false) === true));
 
         foreach ($outils->pluck('name') as $nom) {
-            $reponse = $this->mcp('tools/call', ['name' => $nom, 'arguments' => $nom === 'detail_commande' ? ['commande_id' => 999999] : (object) []], $jeton)->assertOk();
+            $arguments = match ($nom) {
+                'detail_commande' => ['commande_id' => 999999],
+                'consulter_stock' => ['ecran' => 'tableau_de_bord'],
+                'consulter_comptabilite' => ['ecran' => 'synthese'],
+                default => (object) [],
+            };
+            $reponse = $this->mcp('tools/call', ['name' => $nom, 'arguments' => $arguments], $jeton)->assertOk();
             $this->assertNull($reponse->json('error'), "outil {$nom}");
             $this->assertNotEmpty($reponse->json('result.content.0.text'), "outil {$nom}");
         }

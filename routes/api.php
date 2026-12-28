@@ -787,10 +787,11 @@ Route::prefix('v1')->group(function () {
             Route::put('parametres/support', [ParametreController::class, 'modifierSupport']);
             Route::put('parametres/contact-commercial', [ParametreController::class, 'modifierContactCommercial']);
             Route::put('parametres/contact-fournisseur', [ParametreController::class, 'modifierContactFournisseur']);
-            // Connecteur Claude (serveur MCP lecture seule /mcp) : jetons d'accès — super-admin uniquement.
+            // Connecteur Claude (serveur MCP /mcp) : jetons d'accès et modules confiés — super-admin uniquement.
             Route::get('mcp/jetons', [AdminJetonMcpController::class, 'index']);
             Route::post('mcp/jetons', [AdminJetonMcpController::class, 'store'])->middleware('throttle:10,1');
             Route::post('mcp/jetons/{jeton}/revoquer', [AdminJetonMcpController::class, 'revoquer']);
+            Route::patch('mcp/jetons/{jeton}', [AdminJetonMcpController::class, 'modifier']);
 
             Route::middleware('espace:clients')->group(function () {
                 Route::get('clients', [ClientController::class, 'index']);

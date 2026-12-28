@@ -14,7 +14,8 @@ use Symfony\Component\HttpFoundation\Response;
  * Accès au serveur MCP (connecteur Claude) : jeton `Authorization: Bearer
  * osmcp_…` créé dans l'Admin. Refusé si le jeton est inconnu ou révoqué, ou si
  * son administrateur n'est plus un super-admin actif. Jamais de jeton dans
- * l'URL. Chaque appel d'outil est journalisé.
+ * l'URL. Chaque appel d'outil est journalisé. Lecture seule, sauf les actions
+ * des modules confiés au jeton (executer_action).
  */
 class AuthentifierJetonMcp
 {
@@ -42,6 +43,8 @@ class AuthentifierJetonMcp
 
         Auth::setUser($user);
         $request->setUserResolver(fn () => $user);
+        app()->instance(JetonMcp::class, $jeton);
+        app()->forgetInstance(JetonMcp::ECRITURE_VALIDEE);
 
         if ($request->input('method') === 'tools/call') {
             Log::info('mcp.tools.call', [
@@ -52,13 +55,17 @@ class AuthentifierJetonMcp
             ]);
         }
 
-        // Lecture seule garantie par la base : tout ce qu'un outil écrirait,
-        // même par erreur, est annulé à la fin de la requête.
+        // Tout ce qu'un outil écrirait, même par erreur, est annulé à la fin de
+        // la requête — sauf une action réussie d'executer_action, dans un module
+        // confié à ce jeton (elle pose JetonMcp::ECRITURE_VALIDEE).
         DB::beginTransaction();
+        $enregistrer = false;
         try {
             $response = $next($request);
+            $enregistrer = app()->bound(JetonMcp::ECRITURE_VALIDEE) && app(JetonMcp::ECRITURE_VALIDEE) === true && $jeton->modulesActions() !== [];
         } finally {
-            DB::rollBack();
+            $enregistrer ? DB::commit() : DB::rollBack();
+            app()->forgetInstance(JetonMcp::ECRITURE_VALIDEE);
         }
 
         if (! $jeton->derniere_utilisation || $jeton->derniere_utilisation->lt(now()->subMinute())) {
